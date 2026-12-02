@@ -4,14 +4,16 @@ const ctx = canvas.getContext("2d");
 
 let lastTime = 0;
 let elapsed = 0;
+let message = "Reach a platform and press SPACE on the beat!";
+let messageTimer = 5;
 
 const player = {
-    x: 500, y: 410, width: 34, height: 48, speed: 260
+    x: 165, y: 410, width: 34, height: 48, speed: 260
 };
 
 const pendulum = {
     originX: 500, originY: 155, length: 125,
-    angle: 0, targetAngle: 0, speed: 1.8,
+    angle: 0, targetAngle: 0, speed: 5,
     weightRadius: 19, manualControl: false
 };
 
@@ -21,26 +23,25 @@ const beatSystem = {
     timer: 0,
     beatNumber: 0,
     pulse: 0,
-    active: true,
-    targetBpm: 90,
     tempoTimer: 0,
     tempoInterval: 8,
-    changing: false,
-    oldBpm: 90
+    targetBpm: 90,
+    changing: false
 };
 
 const platforms = [
-    { x: 90, y: 385, width: 155, pattern: [1, 0, 1, 0], phase: 0 },
-    { x: 310, y: 335, width: 145, pattern: [1, 1, 0, 0], phase: 1 },
-    { x: 535, y: 375, width: 150, pattern: [1, 0, 0, 1], phase: 2 },
-    { x: 765, y: 315, width: 150, pattern: [1, 1, 1, 0], phase: 3 }
+    { x: 90, y: 385, width: 155, pattern: [1, 0, 1, 0], phase: 0, matched: false },
+    { x: 310, y: 335, width: 145, pattern: [1, 1, 0, 0], phase: 1, matched: false },
+    { x: 535, y: 375, width: 150, pattern: [1, 0, 0, 1], phase: 2, matched: false },
+    { x: 765, y: 315, width: 150, pattern: [1, 1, 1, 0], phase: 3, matched: false }
 ];
 
-const particles = [];
+let moves = 12;
+let refunds = 0;
+let gameWon = false;
+let gameOver = false;
 
-function random(min, max) {
-    return Math.random() * (max - min) + min;
-}
+window.keys = {};
 
 function drawBackground() {
     const sky = ctx.createLinearGradient(0, 0, 0, 600);
@@ -82,11 +83,10 @@ function drawBackground() {
     drawBonsai(850, 390, 1.15);
     drawBonsai(650, 445, 0.65);
 
+    ctx.textAlign = "center";
     ctx.fillStyle = "#a9c77c";
     ctx.font = "bold 24px Arial";
-    ctx.textAlign = "center";
     ctx.fillText("BONSAI METRONOME", 500, 45);
-
     ctx.font = "13px Arial";
     ctx.fillStyle = "#d7e8c4";
     ctx.fillText("Find Your Rhythm. Shape Your Canopy.", 500, 68);
@@ -107,15 +107,11 @@ function drawBonsai(x, y, scale) {
     ctx.lineTo(30, -85);
     ctx.stroke();
 
-    const leaves = [
-        [-30, -100], [0, -115], [30, -100],
-        [-15, -80], [25, -75], [0, -135]
-    ];
-
-    leaves.forEach(([lx, ly]) => {
+    [[-30, -100], [0, -115], [30, -100],
+    [-15, -80], [25, -75], [0, -135]].forEach(([x, y]) => {
         ctx.fillStyle = "#6eaa59";
         ctx.beginPath();
-        ctx.ellipse(lx, ly, 29, 16, -0.3, 0, Math.PI * 2);
+        ctx.ellipse(x, y, 29, 16, -0.3, 0, Math.PI * 2);
         ctx.fill();
     });
 
@@ -123,29 +119,35 @@ function drawBonsai(x, y, scale) {
 }
 
 function drawPlatforms() {
-    platforms.forEach((platform, index) => {
-        const active = platform.pattern[
-            (beatSystem.beatNumber + platform.phase) % platform.pattern.length
+    platforms.forEach((p, i) => {
+        const active = p.pattern[
+            (beatSystem.beatNumber + p.phase) % 4
         ] === 1;
 
-        ctx.fillStyle = active ? "#a8d878" : "#526d4d";
-        ctx.fillRect(platform.x, platform.y, platform.width, 15);
+        ctx.fillStyle = p.matched ? "#e9d47a" :
+            active ? "#a8d878" : "#526d4d";
+
+        ctx.fillRect(p.x, p.y, p.width, 15);
 
         ctx.fillStyle = "#79583c";
-        ctx.fillRect(platform.x + 10, platform.y + 15, 12, 35);
-        ctx.fillRect(platform.x + platform.width - 22, platform.y + 15, 12, 35);
+        ctx.fillRect(p.x + 10, p.y + 15, 12, 35);
+        ctx.fillRect(p.x + p.width - 22, p.y + 15, 12, 35);
 
-        ctx.fillStyle = active ? "#e4ffad" : "#8a9b78";
-        for (let i = 0; i < 4; i++) {
+        ctx.textAlign = "center";
+        ctx.font = "bold 12px Arial";
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(
+            p.matched ? "MATCHED!" : "PLATFORM " + (i + 1),
+            p.x + p.width / 2,
+            p.y - 16
+        );
+
+        for (let j = 0; j < 4; j++) {
+            ctx.fillStyle = p.pattern[j] ? "#e4ffad" : "#52604c";
             ctx.beginPath();
-            ctx.arc(platform.x + 18 + i * 13, platform.y - 9, 4, 0, Math.PI * 2);
+            ctx.arc(p.x + 18 + j * 13, p.y + 40, 4, 0, Math.PI * 2);
             ctx.fill();
         }
-
-        ctx.fillStyle = "#e4e8d5";
-        ctx.font = "11px Arial";
-        ctx.textAlign = "center";
-        ctx.fillText("P" + (index + 1), platform.x + platform.width / 2, platform.y + 40);
     });
 }
 
@@ -190,90 +192,63 @@ function drawPendulum() {
 
     ctx.fillStyle = "#d6bd7c";
     ctx.beginPath();
-    ctx.arc(pendulum.originX, pendulum.originY, 8, 0, Math.PI * 2);
+    ctx.arc(500, 155, 8, 0, Math.PI * 2);
     ctx.fill();
-}
-
-function drawBeatIndicator() {
-    const radius = 13 + beatSystem.pulse * 18;
-
-    ctx.strokeStyle = `rgba(220,255,160,${0.8 - beatSystem.pulse * 0.5})`;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(500, 110, radius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = "#dfff9b";
-    ctx.beginPath();
-    ctx.arc(500, 110, 6, 0, Math.PI * 2);
-    ctx.fill();
-}
-
-function drawTempoStatus() {
-    const remaining = Math.max(0, beatSystem.tempoInterval - beatSystem.tempoTimer);
-
-    ctx.textAlign = "left";
-    ctx.font = "bold 17px Arial";
-    ctx.fillStyle = "#e5f5df";
-    ctx.fillText("TEMPO: " + Math.round(beatSystem.bpm) + " BPM", 25, 35);
-
-    ctx.font = "13px Arial";
-    ctx.fillStyle = beatSystem.changing ? "#ffd477" : "#c8e3b5";
-    ctx.fillText(
-        beatSystem.changing
-            ? "TEMPO SHIFTING..."
-            : "Next tempo change: " + Math.ceil(remaining) + "s",
-        25, 57
-    );
-
-    const barWidth = 180;
-    ctx.fillStyle = "#354d38";
-    ctx.fillRect(25, 67, barWidth, 7);
-
-    ctx.fillStyle = beatSystem.changing ? "#e5b85d" : "#a8d878";
-    ctx.fillRect(
-        25, 67,
-        barWidth * Math.min(1, beatSystem.tempoTimer / beatSystem.tempoInterval),
-        7
-    );
 }
 
 function drawHUD() {
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#e5f5df";
-    ctx.font = "bold 16px Arial";
-    ctx.fillText("BEAT " + beatSystem.beatNumber, 970, 35);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 17px Arial";
+    ctx.fillText("TEMPO: " + Math.round(beatSystem.bpm) + " BPM", 25, 35);
+    ctx.fillText("MOVES: " + moves, 25, 62);
+    ctx.fillText("REFUNDS: " + refunds, 25, 89);
 
+    ctx.textAlign = "right";
+    ctx.fillText("BEAT: " + beatSystem.beatNumber, 970, 35);
     ctx.font = "13px Arial";
-    ctx.fillText("Move: WASD / Arrows", 970, 58);
-    ctx.fillText("Pendulum: Mouse / Space", 970, 78);
+    ctx.fillText("WASD / Arrows: Move", 970, 58);
+    ctx.fillText("SPACE: Timing Match", 970, 78);
+
+    ctx.textAlign = "center";
+    ctx.font = "bold 17px Arial";
+    ctx.fillStyle = message.startsWith("PERFECT") ? "#dfff9b" :
+        message.startsWith("MISS") ? "#ff9b86" : "#ffffff";
+    ctx.fillText(message, 500, 550);
+
+    ctx.font = "14px Arial";
+    ctx.fillStyle = "#d7e8c4";
+    ctx.fillText(
+        platforms.filter(p => p.matched).length + " / 4 platforms matched",
+        500, 580
+    );
+
+    const pulseRadius = 12 + beatSystem.pulse * 18;
+    ctx.strokeStyle = "rgba(220,255,160,0.8)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(500, 110, pulseRadius, 0, Math.PI * 2);
+    ctx.stroke();
 }
 
-function updateBeat(deltaTime) {
-    beatSystem.tempoTimer += deltaTime;
+function updateBeat(dt) {
+    beatSystem.tempoTimer += dt;
 
     if (!beatSystem.changing &&
         beatSystem.tempoTimer >= beatSystem.tempoInterval) {
         beatSystem.tempoTimer = 0;
-        beatSystem.oldBpm = beatSystem.bpm;
-
         const choices = [70, 90, 110, 130, 150];
-        const available = choices.filter(value => value !== beatSystem.bpm);
-        beatSystem.targetBpm = available[
-            Math.floor(Math.random() * available.length)
+        const options = choices.filter(b => b !== beatSystem.bpm);
+        beatSystem.targetBpm = options[
+            Math.floor(Math.random() * options.length)
         ];
-
         beatSystem.changing = true;
     }
 
     if (beatSystem.changing) {
-        const difference = beatSystem.targetBpm - beatSystem.bpm;
-        const change = Math.sign(difference) * Math.min(
-            Math.abs(difference),
-            12 * deltaTime
-        );
-
-        beatSystem.bpm += change;
+        const diff = beatSystem.targetBpm - beatSystem.bpm;
+        beatSystem.bpm += Math.sign(diff) *
+            Math.min(Math.abs(diff), 12 * dt);
 
         if (Math.abs(beatSystem.targetBpm - beatSystem.bpm) < 0.1) {
             beatSystem.bpm = beatSystem.targetBpm;
@@ -282,7 +257,7 @@ function updateBeat(deltaTime) {
     }
 
     beatSystem.beatDuration = 60000 / beatSystem.bpm;
-    beatSystem.timer += deltaTime * 1000;
+    beatSystem.timer += dt * 1000;
 
     while (beatSystem.timer >= beatSystem.beatDuration) {
         beatSystem.timer -= beatSystem.beatDuration;
@@ -292,41 +267,140 @@ function updateBeat(deltaTime) {
     beatSystem.pulse = 1 - beatSystem.timer / beatSystem.beatDuration;
 }
 
-function update(deltaTime) {
-    elapsed += deltaTime;
+function showMessage(text) {
+    message = text;
+    messageTimer = 2;
+}
 
-    updateBeat(deltaTime);
+function attemptMatch() {
+    if (gameWon || gameOver) return;
 
-    const target = pendulum.manualControl
-        ? pendulum.targetAngle
-        : Math.sin(elapsed * (beatSystem.bpm / 60) * Math.PI) * 0.55;
+    if (moves <= 0) {
+        gameOver = true;
+        return;
+    }
+
+    const nearby = platforms.find(p =>
+        !p.matched &&
+        player.x >= p.x - 10 &&
+        player.x <= p.x + p.width + 10 &&
+        Math.abs(player.y - (p.y + 25)) < 75
+    );
+
+    if (!nearby) {
+        showMessage("Move closer to an unmatched platform!");
+        return;
+    }
+
+    moves--;
+
+    const timingError = Math.min(
+        beatSystem.timer,
+        beatSystem.beatDuration - beatSystem.timer
+    );
+
+    const perfectWindow = beatSystem.beatDuration * 0.16;
+    const platformActive = nearby.pattern[
+        (beatSystem.beatNumber + nearby.phase) % 4
+    ] === 1;
+
+    if (timingError <= perfectWindow && platformActive) {
+        nearby.matched = true;
+        moves += 2;
+        refunds += 2;
+        showMessage("PERFECT MATCH! +2 STEP REFUNDS");
+
+        if (platforms.every(p => p.matched)) {
+            gameWon = true;
+            message = "BONSAI MASTER! YOU COMPLETED THE RHYTHM GARDEN!";
+        }
+    } else {
+        showMessage("MISS! Wait for the correct beat and try again.");
+    }
+
+    if (moves <= 0 && !gameWon) {
+        gameOver = true;
+    }
+}
+
+function update(dt) {
+    if (gameWon || gameOver) return;
+
+    elapsed += dt;
+    updateBeat(dt);
+
+    const target = Math.sin(
+        elapsed * (beatSystem.bpm / 60) * Math.PI
+    ) * 0.55;
 
     pendulum.angle +=
-        (target - pendulum.angle) *
-        Math.min(1, pendulum.speed * deltaTime);
+        (target - pendulum.angle) * Math.min(1, pendulum.speed * dt);
 
-    const keys = window.keys || {};
+    const keys = window.keys;
 
-    if (keys["ArrowLeft"] || keys["a"] || keys["A"]) player.x -= player.speed * deltaTime;
-    if (keys["ArrowRight"] || keys["d"] || keys["D"]) player.x += player.speed * deltaTime;
-    if (keys["ArrowUp"] || keys["w"] || keys["W"]) player.y -= player.speed * deltaTime;
-    if (keys["ArrowDown"] || keys["s"] || keys["S"]) player.y += player.speed * deltaTime;
+    if (keys["ArrowLeft"] || keys["a"] || keys["A"]) player.x -= player.speed * dt;
+    if (keys["ArrowRight"] || keys["d"] || keys["D"]) player.x += player.speed * dt;
+    if (keys["ArrowUp"] || keys["w"] || keys["W"]) player.y -= player.speed * dt;
+    if (keys["ArrowDown"] || keys["s"] || keys["S"]) player.y += player.speed * dt;
 
     player.x = Math.max(20, Math.min(980, player.x));
     player.y = Math.max(300, Math.min(450, player.y));
+
+    if (messageTimer > 0) messageTimer -= dt;
+}
+
+function drawEndScreen() {
+    if (!gameWon && !gameOver) return;
+
+    ctx.fillStyle = "rgba(0,0,0,0.75)";
+    ctx.fillRect(0, 0, 1000, 600);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = gameWon ? "#dfff9b" : "#ff9b86";
+    ctx.font = "bold 38px Arial";
+    ctx.fillText(gameWon ? "RHYTHM MASTER!" : "OUT OF MOVES!", 500, 260);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "19px Arial";
+    ctx.fillText(
+        gameWon ? "All four platforms matched!" : "You ran out of steps.",
+        500, 305
+    );
+
+    ctx.font = "17px Arial";
+    ctx.fillText("Press R to restart", 500, 355);
 }
 
 function draw() {
     drawBackground();
     drawPlatforms();
-    drawBeatIndicator();
     drawPendulum();
     drawPlayer();
-    drawTempoStatus();
     drawHUD();
+    drawEndScreen();
 }
 
-window.keys = {};
+function restartGame() {
+    player.x = 165;
+    player.y = 410;
+    moves = 12;
+    refunds = 0;
+    gameWon = false;
+    gameOver = false;
+    elapsed = 0;
+    message = "Reach a platform and press SPACE on the beat!";
+    messageTimer = 5;
+
+    platforms.forEach(p => p.matched = false);
+
+    beatSystem.bpm = 90;
+    beatSystem.beatDuration = 60000 / 90;
+    beatSystem.timer = 0;
+    beatSystem.beatNumber = 0;
+    beatSystem.tempoTimer = 0;
+    beatSystem.targetBpm = 90;
+    beatSystem.changing = false;
+}
 
 window.addEventListener("keydown", event => {
     window.keys[event.key] = true;
@@ -335,9 +409,12 @@ window.addEventListener("keydown", event => {
         event.preventDefault();
     }
 
-    if (event.code === "Space") {
-        pendulum.targetAngle = 0;
-        pendulum.manualControl = true;
+    if (event.code === "Space" && !event.repeat) {
+        attemptMatch();
+    }
+
+    if ((event.key === "r" || event.key === "R") && (gameWon || gameOver)) {
+        restartGame();
     }
 });
 
@@ -345,27 +422,11 @@ window.addEventListener("keyup", event => {
     window.keys[event.key] = false;
 });
 
-canvas.addEventListener("mousemove", event => {
-    const rect = canvas.getBoundingClientRect();
-    const mouseX = (event.clientX - rect.left) * (canvas.width / rect.width);
-
-    pendulum.targetAngle = Math.max(
-        -0.65,
-        Math.min(0.65, (mouseX - 500) / 500)
-    );
-
-    pendulum.manualControl = true;
-});
-
-canvas.addEventListener("mouseleave", () => {
-    pendulum.manualControl = false;
-});
-
 function gameLoop(timestamp) {
-    const deltaTime = Math.min((timestamp - lastTime) / 1000 || 0, 0.05);
+    const dt = Math.min((timestamp - lastTime) / 1000 || 0, 0.05);
     lastTime = timestamp;
 
-    update(deltaTime);
+    update(dt);
     draw();
 
     requestAnimationFrame(gameLoop);
