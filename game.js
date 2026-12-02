@@ -4,8 +4,9 @@ const ctx = canvas.getContext("2d");
 
 let lastTime = 0;
 let elapsed = 0;
-let message = "Reach a platform and press SPACE on the beat!";
+let message = "Avoid branch knots and match the rhythm!";
 let messageTimer = 5;
+let collisionFlash = 0;
 
 const player = {
     x: 165, y: 410, width: 34, height: 48, speed: 260
@@ -13,8 +14,7 @@ const player = {
 
 const pendulum = {
     originX: 500, originY: 155, length: 125,
-    angle: 0, targetAngle: 0, speed: 5,
-    weightRadius: 19, manualControl: false
+    angle: 0, speed: 5, weightRadius: 19
 };
 
 const beatSystem = {
@@ -36,10 +36,17 @@ const platforms = [
     { x: 765, y: 315, width: 150, pattern: [1, 1, 1, 0], phase: 3, matched: false }
 ];
 
-let moves = 12;
+const hazards = [
+    { x: 260, y: 405, radius: 22, phase: 0 },
+    { x: 485, y: 445, radius: 24, phase: 1 },
+    { x: 710, y: 390, radius: 22, phase: 2 }
+];
+
+let moves = 14;
 let refunds = 0;
 let gameWon = false;
 let gameOver = false;
+let invulnerable = 0;
 
 window.keys = {};
 
@@ -65,7 +72,6 @@ function drawBackground() {
 
     ctx.fillStyle = "#183d2d";
     ctx.fillRect(0, 455, 1000, 145);
-
     ctx.fillStyle = "#426b43";
     ctx.fillRect(0, 455, 1000, 12);
 
@@ -108,10 +114,10 @@ function drawBonsai(x, y, scale) {
     ctx.stroke();
 
     [[-30, -100], [0, -115], [30, -100],
-    [-15, -80], [25, -75], [0, -135]].forEach(([x, y]) => {
+    [-15, -80], [25, -75], [0, -135]].forEach(([lx, ly]) => {
         ctx.fillStyle = "#6eaa59";
         ctx.beginPath();
-        ctx.ellipse(x, y, 29, 16, -0.3, 0, Math.PI * 2);
+        ctx.ellipse(lx, ly, 29, 16, -0.3, 0, Math.PI * 2);
         ctx.fill();
     });
 
@@ -138,8 +144,7 @@ function drawPlatforms() {
         ctx.fillStyle = "#ffffff";
         ctx.fillText(
             p.matched ? "MATCHED!" : "PLATFORM " + (i + 1),
-            p.x + p.width / 2,
-            p.y - 16
+            p.x + p.width / 2, p.y - 16
         );
 
         for (let j = 0; j < 4; j++) {
@@ -151,7 +156,33 @@ function drawPlatforms() {
     });
 }
 
+function drawHazards() {
+    hazards.forEach(h => {
+        ctx.save();
+        ctx.translate(h.x, h.y);
+
+        ctx.strokeStyle = "#a56e45";
+        ctx.lineWidth = 10;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(-h.radius, h.radius);
+        ctx.lineTo(h.radius, -h.radius);
+        ctx.moveTo(-h.radius, -h.radius);
+        ctx.lineTo(h.radius, h.radius);
+        ctx.stroke();
+
+        ctx.fillStyle = "#e4a45e";
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+    });
+}
+
 function drawPlayer() {
+    if (invulnerable > 0 && Math.floor(elapsed * 12) % 2 === 0) return;
+
     ctx.fillStyle = "#f0c58b";
     ctx.fillRect(player.x - 10, player.y - 43, 20, 22);
 
@@ -168,31 +199,19 @@ function drawPlayer() {
 }
 
 function drawPendulum() {
-    const endX = pendulum.originX +
-        Math.sin(pendulum.angle) * pendulum.length;
-    const endY = pendulum.originY +
-        Math.cos(pendulum.angle) * pendulum.length;
+    const endX = 500 + Math.sin(pendulum.angle) * pendulum.length;
+    const endY = 155 + Math.cos(pendulum.angle) * pendulum.length;
 
     ctx.strokeStyle = "#d5c69a";
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(pendulum.originX, pendulum.originY);
+    ctx.moveTo(500, 155);
     ctx.lineTo(endX, endY);
     ctx.stroke();
 
     ctx.fillStyle = "#c69a54";
     ctx.beginPath();
     ctx.arc(endX, endY, pendulum.weightRadius, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#f1d99c";
-    ctx.beginPath();
-    ctx.arc(endX - 6, endY - 6, 5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#d6bd7c";
-    ctx.beginPath();
-    ctx.arc(500, 155, 8, 0, Math.PI * 2);
     ctx.fill();
 }
 
@@ -211,9 +230,10 @@ function drawHUD() {
     ctx.fillText("SPACE: Timing Match", 970, 78);
 
     ctx.textAlign = "center";
-    ctx.font = "bold 17px Arial";
+    ctx.font = "bold 16px Arial";
     ctx.fillStyle = message.startsWith("PERFECT") ? "#dfff9b" :
-        message.startsWith("MISS") ? "#ff9b86" : "#ffffff";
+        message.startsWith("COLLISION") || message.startsWith("MISS")
+            ? "#ff9b86" : "#ffffff";
     ctx.fillText(message, 500, 550);
 
     ctx.font = "14px Arial";
@@ -222,13 +242,6 @@ function drawHUD() {
         platforms.filter(p => p.matched).length + " / 4 platforms matched",
         500, 580
     );
-
-    const pulseRadius = 12 + beatSystem.pulse * 18;
-    ctx.strokeStyle = "rgba(220,255,160,0.8)";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(500, 110, pulseRadius, 0, Math.PI * 2);
-    ctx.stroke();
 }
 
 function updateBeat(dt) {
@@ -272,6 +285,31 @@ function showMessage(text) {
     messageTimer = 2;
 }
 
+function checkCollision() {
+    if (invulnerable > 0 || gameWon || gameOver) return;
+
+    for (const h of hazards) {
+        const dx = player.x - h.x;
+        const dy = (player.y - 10) - h.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance < h.radius + 20) {
+            moves -= 2;
+            invulnerable = 1.2;
+            collisionFlash = 0.25;
+            player.x = Math.max(40, Math.min(960, player.x - Math.sign(dx || 1) * 45));
+
+            showMessage("COLLISION! -2 MOVES");
+
+            if (moves <= 0) {
+                moves = 0;
+                gameOver = true;
+            }
+            return;
+        }
+    }
+}
+
 function attemptMatch() {
     if (gameWon || gameOver) return;
 
@@ -300,11 +338,11 @@ function attemptMatch() {
     );
 
     const perfectWindow = beatSystem.beatDuration * 0.16;
-    const platformActive = nearby.pattern[
+    const active = nearby.pattern[
         (beatSystem.beatNumber + nearby.phase) % 4
     ] === 1;
 
-    if (timingError <= perfectWindow && platformActive) {
+    if (timingError <= perfectWindow && active) {
         nearby.matched = true;
         moves += 2;
         refunds += 2;
@@ -312,10 +350,10 @@ function attemptMatch() {
 
         if (platforms.every(p => p.matched)) {
             gameWon = true;
-            message = "BONSAI MASTER! YOU COMPLETED THE RHYTHM GARDEN!";
+            message = "BONSAI MASTER! RHYTHM GARDEN COMPLETE!";
         }
     } else {
-        showMessage("MISS! Wait for the correct beat and try again.");
+        showMessage("MISS! WAIT FOR THE CORRECT BEAT");
     }
 
     if (moves <= 0 && !gameWon) {
@@ -336,23 +374,28 @@ function update(dt) {
     pendulum.angle +=
         (target - pendulum.angle) * Math.min(1, pendulum.speed * dt);
 
-    const keys = window.keys;
+    const oldX = player.x;
+    const oldY = player.y;
 
-    if (keys["ArrowLeft"] || keys["a"] || keys["A"]) player.x -= player.speed * dt;
-    if (keys["ArrowRight"] || keys["d"] || keys["D"]) player.x += player.speed * dt;
-    if (keys["ArrowUp"] || keys["w"] || keys["W"]) player.y -= player.speed * dt;
-    if (keys["ArrowDown"] || keys["s"] || keys["S"]) player.y += player.speed * dt;
+    if (window.keys["ArrowLeft"] || window.keys["a"] || window.keys["A"]) player.x -= player.speed * dt;
+    if (window.keys["ArrowRight"] || window.keys["d"] || window.keys["D"]) player.x += player.speed * dt;
+    if (window.keys["ArrowUp"] || window.keys["w"] || window.keys["W"]) player.y -= player.speed * dt;
+    if (window.keys["ArrowDown"] || window.keys["s"] || window.keys["S"]) player.y += player.speed * dt;
 
     player.x = Math.max(20, Math.min(980, player.x));
     player.y = Math.max(300, Math.min(450, player.y));
 
+    checkCollision();
+
+    if (invulnerable > 0) invulnerable -= dt;
+    if (collisionFlash > 0) collisionFlash -= dt;
     if (messageTimer > 0) messageTimer -= dt;
 }
 
 function drawEndScreen() {
     if (!gameWon && !gameOver) return;
 
-    ctx.fillStyle = "rgba(0,0,0,0.75)";
+    ctx.fillStyle = "rgba(0,0,0,0.78)";
     ctx.fillRect(0, 0, 1000, 600);
 
     ctx.textAlign = "center";
@@ -363,7 +406,7 @@ function drawEndScreen() {
     ctx.fillStyle = "#ffffff";
     ctx.font = "19px Arial";
     ctx.fillText(
-        gameWon ? "All four platforms matched!" : "You ran out of steps.",
+        gameWon ? "All platforms matched!" : "Avoid hazards and manage your moves.",
         500, 305
     );
 
@@ -371,25 +414,18 @@ function drawEndScreen() {
     ctx.fillText("Press R to restart", 500, 355);
 }
 
-function draw() {
-    drawBackground();
-    drawPlatforms();
-    drawPendulum();
-    drawPlayer();
-    drawHUD();
-    drawEndScreen();
-}
-
 function restartGame() {
     player.x = 165;
     player.y = 410;
-    moves = 12;
+    moves = 14;
     refunds = 0;
     gameWon = false;
     gameOver = false;
     elapsed = 0;
-    message = "Reach a platform and press SPACE on the beat!";
+    message = "Avoid branch knots and match the rhythm!";
     messageTimer = 5;
+    invulnerable = 0;
+    collisionFlash = 0;
 
     platforms.forEach(p => p.matched = false);
 
@@ -409,9 +445,7 @@ window.addEventListener("keydown", event => {
         event.preventDefault();
     }
 
-    if (event.code === "Space" && !event.repeat) {
-        attemptMatch();
-    }
+    if (event.code === "Space" && !event.repeat) attemptMatch();
 
     if ((event.key === "r" || event.key === "R") && (gameWon || gameOver)) {
         restartGame();
@@ -427,8 +461,19 @@ function gameLoop(timestamp) {
     lastTime = timestamp;
 
     update(dt);
-    draw();
+    drawBackground();
+    drawPlatforms();
+    drawHazards();
+    drawPendulum();
+    drawPlayer();
+    drawHUD();
 
+    if (collisionFlash > 0) {
+        ctx.fillStyle = `rgba(255,70,50,${collisionFlash * 0.6})`;
+        ctx.fillRect(0, 0, 1000, 600);
+    }
+
+    drawEndScreen();
     requestAnimationFrame(gameLoop);
 }
 
