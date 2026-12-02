@@ -65,3 +65,11 @@ Built with dedication using HTML, CSS, and JavaScript.
 - Add more sound effects and animations.
 - Continue improving game performance.
 
+
+## Gameplay Experience
+
+Explore five unique bonsai garden levels, master changing rhythms, avoid hazards, and become the ultimate Garden Master.
+
+Every level brings a new rhythm challenge!
+
+
