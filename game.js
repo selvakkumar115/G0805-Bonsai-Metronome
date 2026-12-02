@@ -4,59 +4,47 @@ const ctx = canvas.getContext("2d");
 
 let lastTime = 0;
 let elapsed = 0;
-let message = "";
-let messageTimer = 0;
+let message = "Level 2: Match all four platforms!";
+let messageTimer = 4;
 let gameWon = false;
 let gameOver = false;
-let invulnerable = 0;
+let collisionCooldown = 0;
 
-const player = {
-    x: 165, y: 410, speed: 250
-};
+const player = { x: 100, y: 410, speed: 260 };
 
-const pendulum = {
-    angle: 0,
-    speed: 5,
-    length: 125
-};
+const pendulum = { angle: 0, speed: 5, length: 125 };
 
 const beatSystem = {
-    bpm: 80,
-    beatDuration: 750,
+    bpm: 100,
+    beatDuration: 600,
     timer: 0,
     beatNumber: 0,
     pulse: 0
 };
 
 const platforms = [
-    { x: 100, y: 385, width: 170, phase: 0, matched: false },
-    { x: 410, y: 335, width: 170, phase: 1, matched: false },
-    { x: 720, y: 385, width: 170, phase: 2, matched: false }
+    { x: 65, y: 385, width: 150, phase: 0, matched: false },
+    { x: 290, y: 325, width: 150, phase: 1, matched: false },
+    { x: 530, y: 375, width: 150, phase: 2, matched: false },
+    { x: 785, y: 315, width: 150, phase: 3, matched: false }
 ];
 
 const hazards = [
-    { x: 330, y: 430, radius: 19 },
-    { x: 650, y: 430, radius: 19 }
+    { x: 250, y: 425, baseX: 250, range: 55, speed: 1.4, phase: 0, radius: 20 },
+    { x: 500, y: 440, baseX: 500, range: 65, speed: 1.8, phase: 2, radius: 22 },
+    { x: 745, y: 405, baseX: 745, range: 50, speed: 1.6, phase: 4, radius: 20 }
 ];
 
-let moves = 18;
+let moves = 22;
 let refunds = 0;
-let tutorialStep = 0;
-let collisionCooldown = 0;
-
-const tutorialMessages = [
-    "STEP 1: Use WASD or arrow keys to move.",
-    "STEP 2: Reach a platform and press SPACE on the beat.",
-    "STEP 3: Match all three platforms to finish Level 1!"
-];
 
 window.keys = {};
 
 function drawBackground() {
-    const gradient = ctx.createLinearGradient(0, 0, 0, 600);
-    gradient.addColorStop(0, "#102d27");
-    gradient.addColorStop(1, "#315c3b");
-    ctx.fillStyle = gradient;
+    const g = ctx.createLinearGradient(0, 0, 0, 600);
+    g.addColorStop(0, "#102d27");
+    g.addColorStop(1, "#315c3b");
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, 1000, 600);
 
     ctx.fillStyle = "#244b38";
@@ -74,13 +62,12 @@ function drawBackground() {
 
     ctx.fillStyle = "#183d2d";
     ctx.fillRect(0, 455, 1000, 145);
-
     ctx.fillStyle = "#426b43";
     ctx.fillRect(0, 455, 1000, 12);
 
     drawBonsai(140, 405, 1);
     drawBonsai(850, 390, 1.15);
-    drawBonsai(650, 445, 0.65);
+    drawBonsai(500, 445, 0.65);
 
     ctx.textAlign = "center";
     ctx.fillStyle = "#a9c77c";
@@ -88,7 +75,7 @@ function drawBackground() {
     ctx.fillText("BONSAI METRONOME", 500, 45);
     ctx.font = "14px Arial";
     ctx.fillStyle = "#d7e8c4";
-    ctx.fillText("LEVEL 1 - GENTLE BEGINNINGS", 500, 70);
+    ctx.fillText("LEVEL 2 - RHYTHM GARDEN", 500, 70);
 }
 
 function drawBonsai(x, y, scale) {
@@ -119,7 +106,7 @@ function drawBonsai(x, y, scale) {
 
 function drawPlatforms() {
     platforms.forEach((p, i) => {
-        const active = (beatSystem.beatNumber + p.phase) % 2 === 0;
+        const active = (beatSystem.beatNumber + p.phase) % 4 < 2;
 
         ctx.fillStyle = p.matched ? "#e9d47a" :
             active ? "#a8d878" : "#526d4d";
@@ -132,11 +119,10 @@ function drawPlatforms() {
 
         ctx.textAlign = "center";
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 13px Arial";
+        ctx.font = "bold 12px Arial";
         ctx.fillText(
             p.matched ? "COMPLETED" : "TARGET " + (i + 1),
-            p.x + p.width / 2,
-            p.y - 14
+            p.x + p.width / 2, p.y - 14
         );
     });
 }
@@ -144,24 +130,22 @@ function drawPlatforms() {
 function drawHazards() {
     hazards.forEach(h => {
         ctx.strokeStyle = "#b8794a";
-        ctx.lineWidth = 9;
+        ctx.lineWidth = 10;
         ctx.beginPath();
-        ctx.moveTo(h.x - 15, h.y - 15);
-        ctx.lineTo(h.x + 15, h.y + 15);
-        ctx.moveTo(h.x + 15, h.y - 15);
-        ctx.lineTo(h.x - 15, h.y + 15);
+        ctx.moveTo(h.x - 16, h.y - 16);
+        ctx.lineTo(h.x + 16, h.y + 16);
+        ctx.moveTo(h.x + 16, h.y - 16);
+        ctx.lineTo(h.x - 16, h.y + 16);
         ctx.stroke();
 
         ctx.fillStyle = "#e8a35f";
         ctx.beginPath();
-        ctx.arc(h.x, h.y, 5, 0, Math.PI * 2);
+        ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
         ctx.fill();
     });
 }
 
 function drawPlayer() {
-    if (invulnerable > 0 && Math.floor(elapsed * 12) % 2 === 0) return;
-
     ctx.fillStyle = "#f0c58b";
     ctx.fillRect(player.x - 10, player.y - 43, 20, 22);
 
@@ -178,19 +162,19 @@ function drawPlayer() {
 }
 
 function drawPendulum() {
-    const endX = 500 + Math.sin(pendulum.angle) * pendulum.length;
-    const endY = 155 + Math.cos(pendulum.angle) * pendulum.length;
+    const x = 500 + Math.sin(pendulum.angle) * pendulum.length;
+    const y = 155 + Math.cos(pendulum.angle) * pendulum.length;
 
     ctx.strokeStyle = "#d5c69a";
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(500, 155);
-    ctx.lineTo(endX, endY);
+    ctx.lineTo(x, y);
     ctx.stroke();
 
     ctx.fillStyle = "#c69a54";
     ctx.beginPath();
-    ctx.arc(endX, endY, 19, 0, Math.PI * 2);
+    ctx.arc(x, y, 19, 0, Math.PI * 2);
     ctx.fill();
 }
 
@@ -206,13 +190,14 @@ function drawHUD() {
     ctx.fillText("BEAT: " + beatSystem.beatNumber, 970, 35);
 
     ctx.textAlign = "center";
-    ctx.fillStyle = "#e5f5df";
-    ctx.font = "bold 15px Arial";
-    ctx.fillText(tutorialMessages[tutorialStep] || "Tutorial completed!", 500, 515);
+    ctx.fillStyle = "#dfff9b";
+    ctx.font = "bold 16px Arial";
+    ctx.fillText(message, 500, 515);
 
+    ctx.fillStyle = "#ffffff";
     ctx.font = "14px Arial";
     ctx.fillText(
-        platforms.filter(p => p.matched).length + " / 3 targets completed",
+        platforms.filter(p => p.matched).length + " / 4 targets completed",
         500, 550
     );
 
@@ -221,7 +206,7 @@ function drawHUD() {
     ctx.fillStyle = "#a8d878";
     ctx.fillRect(
         300, 565,
-        400 * (platforms.filter(p => p.matched).length / 3),
+        400 * platforms.filter(p => p.matched).length / 4,
         12
     );
 }
@@ -245,15 +230,15 @@ function showMessage(text) {
 function attemptMatch() {
     if (gameWon || gameOver) return;
 
-    const nearby = platforms.find(p =>
+    const p = platforms.find(p =>
         !p.matched &&
         player.x >= p.x - 15 &&
         player.x <= p.x + p.width + 15 &&
         Math.abs(player.y - (p.y + 25)) < 75
     );
 
-    if (!nearby) {
-        showMessage("Move closer to a target platform!");
+    if (!p) {
+        showMessage("MOVE CLOSER TO A TARGET!");
         return;
     }
 
@@ -269,22 +254,21 @@ function attemptMatch() {
         beatSystem.beatDuration - beatSystem.timer
     );
 
-    const active = (beatSystem.beatNumber + nearby.phase) % 2 === 0;
+    const active = (beatSystem.beatNumber + p.phase) % 4 < 2;
 
-    if (error <= beatSystem.beatDuration * 0.20 && active) {
-        nearby.matched = true;
+    if (error <= beatSystem.beatDuration * 0.16 && active) {
+        p.matched = true;
         moves += 2;
         refunds++;
 
-        showMessage("PERFECT! +2 MOVES");
-
-        tutorialStep = Math.min(2, tutorialStep + 1);
+        showMessage("PERFECT MATCH! +2 MOVES");
 
         if (platforms.every(p => p.matched)) {
             gameWon = true;
+            message = "LEVEL 2 COMPLETE!";
         }
     } else {
-        showMessage("MISS! Try again on the glowing beat.");
+        showMessage("MISS! WAIT FOR THE GLOWING PLATFORM.");
     }
 
     if (moves <= 0 && !gameWon) gameOver = true;
@@ -300,9 +284,9 @@ function checkCollision() {
         if (Math.sqrt(dx * dx + dy * dy) < h.radius + 19) {
             moves -= 2;
             collisionCooldown = 1.2;
-            player.x = Math.max(30, Math.min(970, player.x - Math.sign(dx || 1) * 40));
+            player.x = Math.max(25, Math.min(975, player.x - Math.sign(dx || 1) * 45));
 
-            showMessage("BRANCH KNOT! -2 MOVES");
+            showMessage("MOVING BRANCH HIT! -2 MOVES");
 
             if (moves <= 0) {
                 moves = 0;
@@ -319,12 +303,9 @@ function update(dt) {
     elapsed += dt;
     updateBeat(dt);
 
-    const target = Math.sin(
-        elapsed * (beatSystem.bpm / 60) * Math.PI
-    ) * 0.55;
-
     pendulum.angle +=
-        (target - pendulum.angle) * Math.min(1, pendulum.speed * dt);
+        (Math.sin(elapsed * (beatSystem.bpm / 60) * Math.PI) * 0.55 -
+            pendulum.angle) * Math.min(1, pendulum.speed * dt);
 
     if (window.keys["ArrowLeft"] || window.keys["a"] || window.keys["A"]) player.x -= player.speed * dt;
     if (window.keys["ArrowRight"] || window.keys["d"] || window.keys["D"]) player.x += player.speed * dt;
@@ -334,49 +315,53 @@ function update(dt) {
     player.x = Math.max(20, Math.min(980, player.x));
     player.y = Math.max(300, Math.min(450, player.y));
 
+    hazards.forEach(h => {
+        h.x = h.baseX + Math.sin(elapsed * h.speed + h.phase) * h.range;
+    });
+
     checkCollision();
 
     if (collisionCooldown > 0) collisionCooldown -= dt;
-    if (invulnerable > 0) invulnerable -= dt;
     if (messageTimer > 0) messageTimer -= dt;
 }
 
 function drawEndScreen() {
     if (!gameWon && !gameOver) return;
 
-    ctx.fillStyle = "rgba(0,0,0,0.78)";
+    ctx.fillStyle = "rgba(0,0,0,0.8)";
     ctx.fillRect(0, 0, 1000, 600);
 
     ctx.textAlign = "center";
     ctx.fillStyle = gameWon ? "#dfff9b" : "#ff9b86";
     ctx.font = "bold 38px Arial";
-    ctx.fillText(gameWon ? "LEVEL 1 COMPLETE!" : "OUT OF MOVES!", 500, 260);
+    ctx.fillText(gameWon ? "LEVEL 2 COMPLETE!" : "OUT OF MOVES!", 500, 260);
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "19px Arial";
     ctx.fillText(
-        gameWon ? "You mastered the gentle rhythm!" : "Try again and avoid the branch knots.",
+        gameWon ? "You mastered the Rhythm Garden!" : "Try again and avoid moving hazards.",
         500, 305
     );
 
     ctx.font = "17px Arial";
-    ctx.fillText("Press R to restart Level 1", 500, 355);
+    ctx.fillText("Press R to restart Level 2", 500, 355);
 }
 
 function restartGame() {
-    player.x = 165;
+    player.x = 100;
     player.y = 410;
-    moves = 18;
+    moves = 22;
     refunds = 0;
+    elapsed = 0;
     gameWon = false;
     gameOver = false;
-    elapsed = 0;
-    tutorialStep = 0;
     collisionCooldown = 0;
-    message = "";
-    messageTimer = 0;
+    message = "Level 2: Match all four platforms!";
+    messageTimer = 4;
 
     platforms.forEach(p => p.matched = false);
+
+    hazards.forEach(h => h.x = h.baseX);
 
     beatSystem.timer = 0;
     beatSystem.beatNumber = 0;
@@ -405,22 +390,14 @@ function gameLoop(timestamp) {
     lastTime = timestamp;
 
     update(dt);
-
     drawBackground();
     drawPlatforms();
     drawHazards();
     drawPendulum();
     drawPlayer();
     drawHUD();
-
-    if (messageTimer > 0 && message) {
-        ctx.textAlign = "center";
-        ctx.font = "bold 17px Arial";
-        ctx.fillStyle = "#ffe5a3";
-        ctx.fillText(message, 500, 480);
-    }
-
     drawEndScreen();
+
     requestAnimationFrame(gameLoop);
 }
 
