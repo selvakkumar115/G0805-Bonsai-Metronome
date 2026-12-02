@@ -2,216 +2,180 @@
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
+const W = 1000;
+const H = 600;
+
 let lastTime = 0;
 let elapsed = 0;
-let message = "Level 2: Match all four platforms!";
-let messageTimer = 4;
-let gameWon = false;
-let gameOver = false;
-let collisionCooldown = 0;
-
-const player = { x: 100, y: 410, speed: 260 };
-
-const pendulum = { angle: 0, speed: 5, length: 125 };
+let gameState = "playing";
 
 const beatSystem = {
-    bpm: 100,
-    beatDuration: 600,
+    bpm: 110,
+    beatDuration: 60000 / 110,
     timer: 0,
     beatNumber: 0,
     pulse: 0
 };
 
+let moves = 26;
+let score = 0;
+let message = "Match all targets in both canopy lanes!";
+
+const player = {
+    x: 110,
+    y: 0,
+    radius: 17,
+    speed: 260,
+    lane: 0,
+    invulnerable: 0
+};
+
+const lanes = [
+    { name: "UPPER CANOPY", y: 310, color: "#9be7a1" },
+    { name: "LOWER CANOPY", y: 440, color: "#e5c77d" }
+];
+
 const platforms = [
-    { x: 65, y: 385, width: 150, phase: 0, matched: false },
-    { x: 290, y: 325, width: 150, phase: 1, matched: false },
-    { x: 530, y: 375, width: 150, phase: 2, matched: false },
-    { x: 785, y: 315, width: 150, phase: 3, matched: false }
+    { x: 110, y: 310, lane: 0, phase: 0, matched: false },
+    { x: 370, y: 310, lane: 0, phase: 1, matched: false },
+    { x: 630, y: 440, lane: 1, phase: 2, matched: false },
+    { x: 890, y: 440, lane: 1, phase: 3, matched: false }
 ];
 
 const hazards = [
-    { x: 250, y: 425, baseX: 250, range: 55, speed: 1.4, phase: 0, radius: 20 },
-    { x: 500, y: 440, baseX: 500, range: 65, speed: 1.8, phase: 2, radius: 22 },
-    { x: 745, y: 405, baseX: 745, range: 50, speed: 1.6, phase: 4, radius: 20 }
+    { x: 245, y: 375, radius: 18 },
+    { x: 500, y: 375, radius: 18 },
+    { x: 755, y: 375, radius: 18 }
 ];
 
-let moves = 22;
-let refunds = 0;
+function resetGame() {
+    player.x = 110;
+    player.lane = 0;
+    player.invulnerable = 0;
 
-window.keys = {};
+    platforms.forEach(p => p.matched = false);
 
-function drawBackground() {
-    const g = ctx.createLinearGradient(0, 0, 0, 600);
-    g.addColorStop(0, "#102d27");
-    g.addColorStop(1, "#315c3b");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1000, 600);
+    moves = 26;
+    score = 0;
+    elapsed = 0;
+    gameState = "playing";
 
-    ctx.fillStyle = "#244b38";
-    ctx.beginPath();
-    ctx.moveTo(0, 300);
-    ctx.lineTo(180, 155);
-    ctx.lineTo(360, 300);
-    ctx.lineTo(540, 170);
-    ctx.lineTo(760, 300);
-    ctx.lineTo(900, 190);
-    ctx.lineTo(1000, 270);
-    ctx.lineTo(1000, 600);
-    ctx.lineTo(0, 600);
-    ctx.fill();
+    beatSystem.bpm = 110;
+    beatSystem.beatDuration = 60000 / 110;
+    beatSystem.timer = 0;
+    beatSystem.beatNumber = 0;
+    beatSystem.pulse = 0;
 
-    ctx.fillStyle = "#183d2d";
-    ctx.fillRect(0, 455, 1000, 145);
-    ctx.fillStyle = "#426b43";
-    ctx.fillRect(0, 455, 1000, 12);
-
-    drawBonsai(140, 405, 1);
-    drawBonsai(850, 390, 1.15);
-    drawBonsai(500, 445, 0.65);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#a9c77c";
-    ctx.font = "bold 24px Arial";
-    ctx.fillText("BONSAI METRONOME", 500, 45);
-    ctx.font = "14px Arial";
-    ctx.fillStyle = "#d7e8c4";
-    ctx.fillText("LEVEL 2 - RHYTHM GARDEN", 500, 70);
+    message = "Match all targets in both canopy lanes!";
 }
 
-function drawBonsai(x, y, scale) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
+function switchLane() {
+    if (gameState !== "playing") return;
 
-    ctx.strokeStyle = "#795438";
-    ctx.lineWidth = 13;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0, -65);
-    ctx.lineTo(-25, -90);
-    ctx.moveTo(0, -55);
-    ctx.lineTo(30, -85);
-    ctx.stroke();
-
-    [[-30, -100], [0, -115], [30, -100],
-    [-15, -80], [25, -75], [0, -135]].forEach(([x, y]) => {
-        ctx.fillStyle = "#6eaa59";
-        ctx.beginPath();
-        ctx.ellipse(x, y, 29, 16, -0.3, 0, Math.PI * 2);
-        ctx.fill();
-    });
-
-    ctx.restore();
+    player.lane = player.lane === 0 ? 1 : 0;
+    player.y = lanes[player.lane].y - 20;
+    message = "Switched to " + lanes[player.lane].name;
 }
 
-function drawPlatforms() {
-    platforms.forEach((p, i) => {
-        const active = (beatSystem.beatNumber + p.phase) % 4 < 2;
+document.addEventListener("keydown", e => {
+    if (["ArrowLeft", "ArrowRight", " "].includes(e.key)) {
+        e.preventDefault();
+    }
 
-        ctx.fillStyle = p.matched ? "#e9d47a" :
-            active ? "#a8d878" : "#526d4d";
+    if (e.repeat) return;
 
-        ctx.fillRect(p.x, p.y, p.width, 15);
+    if (e.key.toLowerCase() === "r") {
+        resetGame();
+        return;
+    }
 
-        ctx.fillStyle = "#79583c";
-        ctx.fillRect(p.x + 10, p.y + 15, 12, 35);
-        ctx.fillRect(p.x + p.width - 22, p.y + 15, 12, 35);
+    if (gameState !== "playing") return;
 
-        ctx.textAlign = "center";
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 12px Arial";
-        ctx.fillText(
-            p.matched ? "COMPLETED" : "TARGET " + (i + 1),
-            p.x + p.width / 2, p.y - 14
-        );
-    });
-}
+    if (e.key.toLowerCase() === "q") {
+        switchLane();
+    }
 
-function drawHazards() {
-    hazards.forEach(h => {
-        ctx.strokeStyle = "#b8794a";
-        ctx.lineWidth = 10;
-        ctx.beginPath();
-        ctx.moveTo(h.x - 16, h.y - 16);
-        ctx.lineTo(h.x + 16, h.y + 16);
-        ctx.moveTo(h.x + 16, h.y - 16);
-        ctx.lineTo(h.x - 16, h.y + 16);
-        ctx.stroke();
+    if (e.code === "Space") {
+        attemptMatch();
+    }
+});
 
-        ctx.fillStyle = "#e8a35f";
-        ctx.beginPath();
-        ctx.arc(h.x, h.y, 6, 0, Math.PI * 2);
-        ctx.fill();
-    });
-}
+function attemptMatch() {
+    if (gameState !== "playing") return;
 
-function drawPlayer() {
-    ctx.fillStyle = "#f0c58b";
-    ctx.fillRect(player.x - 10, player.y - 43, 20, 22);
-
-    ctx.fillStyle = "#477d55";
-    ctx.fillRect(player.x - 13, player.y - 20, 26, 30);
-
-    ctx.fillStyle = "#e5c79a";
-    ctx.fillRect(player.x - 17, player.y + 7, 11, 17);
-    ctx.fillRect(player.x + 6, player.y + 7, 11, 17);
-
-    ctx.fillStyle = "#172c21";
-    ctx.fillRect(player.x - 5, player.y - 35, 3, 3);
-    ctx.fillRect(player.x + 3, player.y - 35, 3, 3);
-}
-
-function drawPendulum() {
-    const x = 500 + Math.sin(pendulum.angle) * pendulum.length;
-    const y = 155 + Math.cos(pendulum.angle) * pendulum.length;
-
-    ctx.strokeStyle = "#d5c69a";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(500, 155);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-
-    ctx.fillStyle = "#c69a54";
-    ctx.beginPath();
-    ctx.arc(x, y, 19, 0, Math.PI * 2);
-    ctx.fill();
-}
-
-function drawHUD() {
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 17px Arial";
-    ctx.fillText("BPM: " + beatSystem.bpm, 25, 35);
-    ctx.fillText("MOVES: " + moves, 25, 62);
-    ctx.fillText("REFUNDS: " + refunds, 25, 89);
-
-    ctx.textAlign = "right";
-    ctx.fillText("BEAT: " + beatSystem.beatNumber, 970, 35);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#dfff9b";
-    ctx.font = "bold 16px Arial";
-    ctx.fillText(message, 500, 515);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "14px Arial";
-    ctx.fillText(
-        platforms.filter(p => p.matched).length + " / 4 targets completed",
-        500, 550
+    const target = platforms.find(p =>
+        !p.matched &&
+        p.lane === player.lane &&
+        Math.abs(player.x - p.x) < 65
     );
 
-    ctx.fillStyle = "#3c5940";
-    ctx.fillRect(300, 565, 400, 12);
-    ctx.fillStyle = "#a8d878";
-    ctx.fillRect(
-        300, 565,
-        400 * platforms.filter(p => p.matched).length / 4,
-        12
+    if (!target) {
+        message = "Move close to an unmatched target in this lane!";
+        moves--;
+        checkGameOver();
+        return;
+    }
+
+    const beatError = Math.min(
+        beatSystem.timer,
+        beatSystem.beatDuration - beatSystem.timer
     );
+
+    const active = (beatSystem.beatNumber + target.phase) % 4 < 2;
+
+    if (beatError <= beatSystem.beatDuration * 0.18 && active) {
+        target.matched = true;
+        moves += 2;
+        score += 100;
+        message = "PERFECT! Target matched! +2 moves";
+
+        if (platforms.every(p => p.matched)) {
+            gameState = "won";
+            message = "SPLIT CANOPY MASTERED!";
+        }
+    } else {
+        moves--;
+        message = "Wrong rhythm! One move lost.";
+    }
+
+    checkGameOver();
 }
 
-function updateBeat(dt) {
+function checkGameOver() {
+    if (moves <= 0 && gameState === "playing") {
+        gameState = "lost";
+        message = "Out of moves! Press R to retry.";
+    }
+}
+
+const keys = {};
+
+document.addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+});
+
+document.addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
+});
+
+function update(dt) {
+    if (gameState !== "playing") return;
+
+    elapsed += dt;
+    player.invulnerable = Math.max(0, player.invulnerable - dt);
+
+    if (keys["arrowleft"] || keys["a"]) {
+        player.x -= player.speed * dt;
+    }
+
+    if (keys["arrowright"] || keys["d"]) {
+        player.x += player.speed * dt;
+    }
+
+    player.x = Math.max(35, Math.min(W - 35, player.x));
+
+    player.y = lanes[player.lane].y - 20;
+
     beatSystem.timer += dt * 1000;
 
     while (beatSystem.timer >= beatSystem.beatDuration) {
@@ -219,186 +183,255 @@ function updateBeat(dt) {
         beatSystem.beatNumber++;
     }
 
-    beatSystem.pulse = 1 - beatSystem.timer / beatSystem.beatDuration;
-}
-
-function showMessage(text) {
-    message = text;
-    messageTimer = 2;
-}
-
-function attemptMatch() {
-    if (gameWon || gameOver) return;
-
-    const p = platforms.find(p =>
-        !p.matched &&
-        player.x >= p.x - 15 &&
-        player.x <= p.x + p.width + 15 &&
-        Math.abs(player.y - (p.y + 25)) < 75
+    beatSystem.pulse = Math.max(
+        0,
+        1 - beatSystem.timer / beatSystem.beatDuration
     );
-
-    if (!p) {
-        showMessage("MOVE CLOSER TO A TARGET!");
-        return;
-    }
-
-    if (moves <= 0) {
-        gameOver = true;
-        return;
-    }
-
-    moves--;
-
-    const error = Math.min(
-        beatSystem.timer,
-        beatSystem.beatDuration - beatSystem.timer
-    );
-
-    const active = (beatSystem.beatNumber + p.phase) % 4 < 2;
-
-    if (error <= beatSystem.beatDuration * 0.16 && active) {
-        p.matched = true;
-        moves += 2;
-        refunds++;
-
-        showMessage("PERFECT MATCH! +2 MOVES");
-
-        if (platforms.every(p => p.matched)) {
-            gameWon = true;
-            message = "LEVEL 2 COMPLETE!";
-        }
-    } else {
-        showMessage("MISS! WAIT FOR THE GLOWING PLATFORM.");
-    }
-
-    if (moves <= 0 && !gameWon) gameOver = true;
 }
 
-function checkCollision() {
-    if (collisionCooldown > 0) return;
+function drawBackground() {
+    const gradient = ctx.createLinearGradient(0, 0, 0, H);
+    gradient.addColorStop(0, "#102d21");
+    gradient.addColorStop(1, "#06150f");
 
-    for (const h of hazards) {
-        const dx = player.x - h.x;
-        const dy = player.y - h.y;
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
 
-        if (Math.sqrt(dx * dx + dy * dy) < h.radius + 19) {
-            moves -= 2;
-            collisionCooldown = 1.2;
-            player.x = Math.max(25, Math.min(975, player.x - Math.sign(dx || 1) * 45));
+    // Moon
+    ctx.fillStyle = "#d4e9b8";
+    ctx.beginPath();
+    ctx.arc(850, 85, 34, 0, Math.PI * 2);
+    ctx.fill();
 
-            showMessage("MOVING BRANCH HIT! -2 MOVES");
+    // Background trees
+    for (let i = 0; i < 9; i++) {
+        const x = i * 125 + 20;
 
-            if (moves <= 0) {
-                moves = 0;
-                gameOver = true;
-            }
-            return;
-        }
+        ctx.fillStyle = "#163c2b";
+        ctx.beginPath();
+        ctx.arc(x, 210, 75, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#28583b";
+        ctx.beginPath();
+        ctx.arc(x + 25, 230, 55, 0, Math.PI * 2);
+        ctx.fill();
     }
+
+    // Garden floor
+    ctx.fillStyle = "#183c27";
+    ctx.fillRect(0, 490, W, 110);
+
+    ctx.strokeStyle = "#567b48";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 490);
+    ctx.lineTo(W, 490);
+    ctx.stroke();
 }
 
-function update(dt) {
-    if (gameWon || gameOver) return;
+function drawLanes() {
+    lanes.forEach((lane, index) => {
+        const active = player.lane === index;
 
-    elapsed += dt;
-    updateBeat(dt);
+        ctx.fillStyle = active
+            ? "rgba(150,220,140,0.12)"
+            : "rgba(150,220,140,0.04)";
 
-    pendulum.angle +=
-        (Math.sin(elapsed * (beatSystem.bpm / 60) * Math.PI) * 0.55 -
-            pendulum.angle) * Math.min(1, pendulum.speed * dt);
+        ctx.fillRect(25, lane.y - 42, 950, 84);
 
-    if (window.keys["ArrowLeft"] || window.keys["a"] || window.keys["A"]) player.x -= player.speed * dt;
-    if (window.keys["ArrowRight"] || window.keys["d"] || window.keys["D"]) player.x += player.speed * dt;
-    if (window.keys["ArrowUp"] || window.keys["w"] || window.keys["W"]) player.y -= player.speed * dt;
-    if (window.keys["ArrowDown"] || window.keys["s"] || window.keys["S"]) player.y += player.speed * dt;
+        ctx.strokeStyle = active ? lane.color : "#47634a";
+        ctx.lineWidth = active ? 3 : 1;
+        ctx.setLineDash([10, 8]);
 
-    player.x = Math.max(20, Math.min(980, player.x));
-    player.y = Math.max(300, Math.min(450, player.y));
+        ctx.beginPath();
+        ctx.moveTo(30, lane.y + 25);
+        ctx.lineTo(970, lane.y + 25);
+        ctx.stroke();
 
-    hazards.forEach(h => {
-        h.x = h.baseX + Math.sin(elapsed * h.speed + h.phase) * h.range;
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = lane.color;
+        ctx.font = "bold 14px Arial";
+        ctx.fillText(lane.name, 35, lane.y - 28);
     });
+}
 
-    checkCollision();
+function drawPlatforms() {
+    platforms.forEach(p => {
+        const pulse = 1 + beatSystem.pulse * 0.12;
 
-    if (collisionCooldown > 0) collisionCooldown -= dt;
-    if (messageTimer > 0) messageTimer -= dt;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(pulse, pulse);
+
+        ctx.fillStyle = p.matched ? "#9fe7a1" : "#a47743";
+        ctx.fillRect(-48, 8, 96, 13);
+
+        ctx.fillStyle = p.matched ? "#d7ffbc" : "#614326";
+        ctx.fillRect(-42, 21, 84, 8);
+
+        ctx.beginPath();
+        ctx.arc(0, -8, p.matched ? 23 : 19, 0, Math.PI * 2);
+
+        ctx.fillStyle = p.matched
+            ? "#9df5a2"
+            : (player.lane === p.lane ? "#e6d28c" : "#829276");
+
+        ctx.fill();
+
+        ctx.strokeStyle = "#f0f2c2";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = "#17321f";
+        ctx.font = "bold 15px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(p.matched ? "✓" : "♪", 0, -3);
+
+        ctx.restore();
+    });
+}
+
+function drawHazards() {
+    hazards.forEach(h => {
+        ctx.fillStyle = "#a34e3e";
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "#e7a17b";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f5c19a";
+        ctx.beginPath();
+        ctx.arc(h.x - 5, h.y - 5, 4, 0, Math.PI * 2);
+        ctx.fill();
+    });
+}
+
+function drawPlayer() {
+    ctx.save();
+
+    if (player.invulnerable > 0) {
+        ctx.globalAlpha = 0.5 + Math.sin(elapsed * 25) * 0.3;
+    }
+
+    ctx.fillStyle = "#e9d68e";
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = "#fff2c0";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#183b27";
+    ctx.beginPath();
+    ctx.arc(player.x + 5, player.y - 4, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+function drawHUD() {
+    ctx.fillStyle = "rgba(2,12,8,0.8)";
+    ctx.fillRect(15, 12, 970, 85);
+
+    ctx.fillStyle = "#d9edc7";
+    ctx.font = "bold 22px Arial";
+    ctx.fillText("LEVEL 3 — SPLIT CANOPY", 32, 42);
+
+    ctx.font = "15px Arial";
+    ctx.fillText("BPM: " + beatSystem.bpm, 35, 72);
+    ctx.fillText("MOVES: " + moves, 160, 72);
+    ctx.fillText("SCORE: " + score, 280, 72);
+
+    const completed = platforms.filter(p => p.matched).length;
+
+    ctx.fillText("TARGETS: " + completed + "/4", 410, 72);
+
+    ctx.fillStyle = "#38533c";
+    ctx.fillRect(700, 58, 240, 12);
+
+    ctx.fillStyle = "#a8e69a";
+    ctx.fillRect(700, 58, 240 * (completed / 4), 12);
+
+    ctx.fillStyle = "#d9edc7";
+    ctx.font = "13px Arial";
+    ctx.fillText("BEAT", 650, 70);
+
+    ctx.fillStyle = "#263f2e";
+    ctx.fillRect(500, 20, 140, 12);
+
+    ctx.fillStyle = "#f3d98a";
+    ctx.fillRect(500, 20, 140 * (1 - beatSystem.timer / beatSystem.beatDuration), 12);
+}
+
+function drawMessage() {
+    ctx.textAlign = "center";
+    ctx.font = "bold 18px Arial";
+    ctx.fillStyle = "#e9edc9";
+    ctx.fillText(message, W / 2, 555);
+
+    ctx.font = "14px Arial";
+    ctx.fillStyle = "#b9d4a9";
+    ctx.fillText(
+        "A/D or ←/→ Move   |   Q Switch Lane   |   SPACE Match   |   R Restart",
+        W / 2,
+        580
+    );
+
+    ctx.textAlign = "left";
 }
 
 function drawEndScreen() {
-    if (!gameWon && !gameOver) return;
+    if (gameState === "playing") return;
 
-    ctx.fillStyle = "rgba(0,0,0,0.8)";
-    ctx.fillRect(0, 0, 1000, 600);
+    ctx.fillStyle = "rgba(0,0,0,0.72)";
+    ctx.fillRect(0, 0, W, H);
 
     ctx.textAlign = "center";
-    ctx.fillStyle = gameWon ? "#dfff9b" : "#ff9b86";
-    ctx.font = "bold 38px Arial";
-    ctx.fillText(gameWon ? "LEVEL 2 COMPLETE!" : "OUT OF MOVES!", 500, 260);
 
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "19px Arial";
+    ctx.fillStyle = gameState === "won" ? "#b9f5a5" : "#ffb2a0";
+    ctx.font = "bold 42px Arial";
     ctx.fillText(
-        gameWon ? "You mastered the Rhythm Garden!" : "Try again and avoid moving hazards.",
-        500, 305
+        gameState === "won" ? "CANOPY COMPLETE!" : "GARDEN CHALLENGE OVER",
+        W / 2,
+        260
     );
 
-    ctx.font = "17px Arial";
-    ctx.fillText("Press R to restart Level 2", 500, 355);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "22px Arial";
+    ctx.fillText(message, W / 2, 310);
+
+    ctx.font = "18px Arial";
+    ctx.fillText("Press R to play again", W / 2, 365);
+
+    ctx.textAlign = "left";
 }
 
-function restartGame() {
-    player.x = 100;
-    player.y = 410;
-    moves = 22;
-    refunds = 0;
-    elapsed = 0;
-    gameWon = false;
-    gameOver = false;
-    collisionCooldown = 0;
-    message = "Level 2: Match all four platforms!";
-    messageTimer = 4;
-
-    platforms.forEach(p => p.matched = false);
-
-    hazards.forEach(h => h.x = h.baseX);
-
-    beatSystem.timer = 0;
-    beatSystem.beatNumber = 0;
+function draw() {
+    drawBackground();
+    drawLanes();
+    drawPlatforms();
+    drawHazards();
+    drawPlayer();
+    drawHUD();
+    drawMessage();
+    drawEndScreen();
 }
 
-window.addEventListener("keydown", event => {
-    window.keys[event.key] = true;
-
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(event.key)) {
-        event.preventDefault();
-    }
-
-    if (event.code === "Space" && !event.repeat) attemptMatch();
-
-    if ((event.key === "r" || event.key === "R") && (gameWon || gameOver)) {
-        restartGame();
-    }
-});
-
-window.addEventListener("keyup", event => {
-    window.keys[event.key] = false;
-});
-
-function gameLoop(timestamp) {
-    const dt = Math.min((timestamp - lastTime) / 1000 || 0, 0.05);
+function loop(timestamp) {
+    const dt = Math.min((timestamp - lastTime) / 1000 || 0, 0.04);
     lastTime = timestamp;
 
     update(dt);
-    drawBackground();
-    drawPlatforms();
-    drawHazards();
-    drawPendulum();
-    drawPlayer();
-    drawHUD();
-    drawEndScreen();
+    draw();
 
-    requestAnimationFrame(gameLoop);
+    requestAnimationFrame(loop);
 }
 
-requestAnimationFrame(gameLoop);
+player.y = lanes[player.lane].y - 20;
+requestAnimationFrame(loop);
