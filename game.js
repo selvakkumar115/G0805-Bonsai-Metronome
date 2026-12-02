@@ -22,10 +22,26 @@ const pendulum = {
     length: 125,
     angle: 0,
     targetAngle: 0,
-    speed: 1.8,
-    weightRadius: 19,
     manualControl: false
 };
+
+// Beat system
+const beatSystem = {
+    bpm: 90,
+    beatDuration: 60000 / 90,
+    timer: 0,
+    beatNumber: 0,
+    pulse: 0,
+    active: false
+};
+
+// Platform cadence patterns
+const platforms = [
+    { x: 90, y: 385, width: 155, pattern: [1, 0, 1, 0], phase: 0 },
+    { x: 310, y: 335, width: 145, pattern: [1, 1, 0, 0], phase: 1 },
+    { x: 535, y: 375, width: 150, pattern: [1, 0, 0, 1], phase: 2 },
+    { x: 765, y: 315, width: 150, pattern: [1, 1, 1, 0], phase: 3 }
+];
 
 const keys = {};
 
@@ -48,15 +64,11 @@ window.addEventListener("keyup", event => {
 
 canvas.addEventListener("mousemove", event => {
     const rect = canvas.getBoundingClientRect();
-
-    const mouseX =
-        (event.clientX - rect.left) * (GAME_WIDTH / rect.width);
-
-    const relativeX = mouseX - pendulum.originX;
+    const mouseX = (event.clientX - rect.left) * GAME_WIDTH / rect.width;
 
     pendulum.targetAngle = Math.max(
         -0.65,
-        Math.min(0.65, relativeX / pendulum.length)
+        Math.min(0.65, (mouseX - pendulum.originX) / pendulum.length)
     );
 
     pendulum.manualControl = true;
@@ -66,6 +78,7 @@ canvas.addEventListener("mouseleave", () => {
     pendulum.manualControl = false;
 });
 
+// Background
 function drawSky() {
     const gradient = ctx.createLinearGradient(0, 0, 0, 600);
     gradient.addColorStop(0, "#102e28");
@@ -138,12 +151,8 @@ function drawLeafCluster(x, y, size) {
         const radius = 12 + (i % 4) * 8;
 
         ctx.beginPath();
-        ctx.ellipse(
-            Math.cos(angle) * radius,
-            Math.sin(angle) * radius * 0.7,
-            17, 10, angle, 0, Math.PI * 2
-        );
-
+        ctx.ellipse(Math.cos(angle) * radius, Math.sin(angle) * radius * 0.7,
+            17, 10, angle, 0, Math.PI * 2);
         ctx.fillStyle = colors[i % colors.length];
         ctx.fill();
     }
@@ -167,7 +176,6 @@ function drawBonsai(x, y, scale = 1) {
     ctx.stroke();
 
     ctx.lineWidth = 11;
-
     ctx.beginPath();
     ctx.moveTo(-3, -105);
     ctx.quadraticCurveTo(-70, -135, -110, -180);
@@ -190,35 +198,57 @@ function drawBonsai(x, y, scale = 1) {
     ctx.restore();
 }
 
-const platforms = [
-    { x: 90, y: 385, width: 155 },
-    { x: 310, y: 335, width: 145 },
-    { x: 535, y: 375, width: 150 },
-    { x: 765, y: 315, width: 150 }
-];
-
+// Platform cadence
 function drawPlatforms() {
-    platforms.forEach((p, i) => {
-        ctx.fillStyle = "#493c2b";
+    platforms.forEach((p, index) => {
+        const patternPosition =
+            (beatSystem.beatNumber + p.phase) % p.pattern.length;
+
+        const isActive = p.pattern[patternPosition] === 1;
+
+        const pulse = isActive ? beatSystem.pulse : 0;
+
+        ctx.save();
+
+        ctx.shadowColor = isActive ? "#d8e98c" : "#000000";
+        ctx.shadowBlur = isActive ? 10 + pulse * 15 : 0;
+
+        ctx.fillStyle = isActive ? "#a1bd68" : "#493c2b";
         ctx.fillRect(p.x, p.y, p.width, 18);
 
-        ctx.fillStyle = "#9bba70";
+        ctx.fillStyle = isActive ? "#e0eea0" : "#718064";
         ctx.fillRect(p.x, p.y, p.width, 6);
 
+        ctx.shadowBlur = 0;
         ctx.fillStyle = "#e5edc8";
         ctx.font = "12px Arial";
         ctx.textAlign = "center";
-        ctx.fillText("PLATFORM " + (i + 1), p.x + p.width / 2, p.y - 10);
+        ctx.fillText("PLATFORM " + (index + 1), p.x + p.width / 2, p.y - 10);
+
+        // Cadence indicator
+        for (let i = 0; i < p.pattern.length; i++) {
+            ctx.beginPath();
+            ctx.arc(
+                p.x + p.width / 2 - 18 + i * 12,
+                p.y + 30,
+                4,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fillStyle = p.pattern[i] ? "#c6df8a" : "#344c36";
+            ctx.fill();
+        }
+
+        ctx.restore();
     });
 }
 
 function drawLantern(x, y) {
     ctx.fillStyle = "#374438";
     ctx.fillRect(x - 22, y + 42, 44, 12);
-
     ctx.fillStyle = "#68725d";
     ctx.fillRect(x - 13, y + 10, 26, 32);
-
     ctx.fillStyle = "#f5d98b";
     ctx.fillRect(x - 12, y - 8, 24, 22);
 
@@ -247,7 +277,6 @@ function drawBamboo(x, y) {
 
         for (let j = 0; j < 4; j++) {
             const leafY = y - 35 - j * 25;
-
             ctx.beginPath();
             ctx.moveTo(bx, leafY);
             ctx.lineTo(bx + 24, leafY - 15);
@@ -258,6 +287,7 @@ function drawBamboo(x, y) {
     }
 }
 
+// Player movement
 function updatePlayer(deltaTime) {
     const movement = player.speed * deltaTime;
 
@@ -271,8 +301,6 @@ function updatePlayer(deltaTime) {
 }
 
 function drawPlayer() {
-    ctx.save();
-
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.beginPath();
     ctx.ellipse(player.x + 17, player.y + 49, 22, 6, 0, 0, Math.PI * 2);
@@ -303,11 +331,9 @@ function drawPlayer() {
     ctx.moveTo(player.x + 23, player.y + 44);
     ctx.lineTo(player.x + 26, player.y + 51);
     ctx.stroke();
-
-    ctx.restore();
 }
 
-// Pendulum controls
+// Pendulum
 function updatePendulum(deltaTime, time) {
     if (keys["arrowleft"] || keys["a"]) {
         pendulum.targetAngle -= deltaTime * 1.5;
@@ -319,34 +345,19 @@ function updatePendulum(deltaTime, time) {
         pendulum.manualControl = true;
     }
 
-    pendulum.targetAngle = Math.max(
-        -0.65,
-        Math.min(0.65, pendulum.targetAngle)
-    );
+    pendulum.targetAngle = Math.max(-0.65, Math.min(0.65, pendulum.targetAngle));
 
     if (!pendulum.manualControl) {
         pendulum.targetAngle = Math.sin(time * 0.0018) * 0.65;
     }
 
-    // Smooth movement
-    pendulum.angle +=
-        (pendulum.targetAngle - pendulum.angle) *
+    pendulum.angle += (pendulum.targetAngle - pendulum.angle) *
         Math.min(1, deltaTime * 7);
 }
 
 function drawPendulum() {
-    const endX = pendulum.originX +
-        Math.sin(pendulum.angle) * pendulum.length;
-
-    const endY = pendulum.originY +
-        Math.cos(pendulum.angle) * pendulum.length;
-
-    ctx.save();
-
-    ctx.fillStyle = "#d8c18b";
-    ctx.beginPath();
-    ctx.arc(pendulum.originX, pendulum.originY, 8, 0, Math.PI * 2);
-    ctx.fill();
+    const endX = pendulum.originX + Math.sin(pendulum.angle) * pendulum.length;
+    const endY = pendulum.originY + Math.cos(pendulum.angle) * pendulum.length;
 
     ctx.strokeStyle = "#d8c18b";
     ctx.lineWidth = 4;
@@ -355,17 +366,58 @@ function drawPendulum() {
     ctx.lineTo(endX, endY);
     ctx.stroke();
 
+    ctx.fillStyle = "#d8c18b";
+    ctx.beginPath();
+    ctx.arc(pendulum.originX, pendulum.originY, 8, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.shadowColor = "#e9bd62";
     ctx.shadowBlur = 15;
     ctx.fillStyle = "#d5a34f";
     ctx.beginPath();
-    ctx.arc(endX, endY, pendulum.weightRadius, 0, Math.PI * 2);
+    ctx.arc(endX, endY, 19, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.shadowBlur = 0;
+
     ctx.strokeStyle = "#80582d";
     ctx.lineWidth = 3;
     ctx.stroke();
+}
+
+// Beat update
+function updateBeat(deltaTime) {
+    beatSystem.timer += deltaTime * 1000;
+
+    if (beatSystem.timer >= beatSystem.beatDuration) {
+        beatSystem.timer -= beatSystem.beatDuration;
+        beatSystem.beatNumber++;
+        beatSystem.active = true;
+    } else {
+        beatSystem.active = false;
+    }
+
+    beatSystem.pulse = 1 - beatSystem.timer / beatSystem.beatDuration;
+}
+
+function drawBeatIndicator() {
+    const centerX = 500;
+    const centerY = 145;
+    const radius = 35 + beatSystem.pulse * 12;
+
+    ctx.save();
+
+    ctx.strokeStyle = "#c6df8a";
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 0.3 + beatSystem.pulse * 0.7;
+
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#d5a34f";
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, 12 + beatSystem.pulse * 5, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
 }
@@ -396,15 +448,20 @@ function drawHUD() {
     ctx.fillStyle = "#d7edb6";
     ctx.font = "bold 14px Arial";
     ctx.textAlign = "left";
-    ctx.fillText("MOVE: WASD / ARROWS", 25, 35);
-    ctx.fillText("PENDULUM: MOVE MOUSE OR USE LEFT/RIGHT", 25, 565);
+
+    ctx.fillText("BPM: " + beatSystem.bpm, 25, 35);
+    ctx.fillText("BEAT: " + (beatSystem.beatNumber + 1), 25, 55);
+    ctx.fillText("MOVE: WASD / ARROWS", 25, 575);
+
     ctx.textAlign = "right";
     ctx.fillText("SPACE: RESET PENDULUM", 975, 35);
 }
 
+// Update and render
 function updateGame(deltaTime, time) {
     updatePlayer(deltaTime);
     updatePendulum(deltaTime, time);
+    updateBeat(deltaTime);
 }
 
 function drawGame(time) {
@@ -423,8 +480,10 @@ function drawGame(time) {
     drawLantern(130, 425);
     drawLantern(870, 425);
 
+    drawBeatIndicator();
     drawPendulum();
     drawPlayer();
+
     drawParticles(time);
     drawTitle();
     drawHUD();
@@ -456,4 +515,4 @@ function startGame() {
 
 startGame();
 
-console.log("G0805 Phase 06 - Sliding Pendulum Controls loaded!");
+console.log("G0805 Phase 07 - Platform Cadence and Beat System loaded!");
