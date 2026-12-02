@@ -2,86 +2,84 @@
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 
-const W = 1000;
-const H = 600;
+const W = 1000, H = 600;
 
 let lastTime = 0;
 let elapsed = 0;
 let gameState = "playing";
+let moves = 30;
+let score = 0;
+let message = "The winds are shifting! Match all five targets.";
 
-const beatSystem = {
-    bpm: 110,
-    beatDuration: 60000 / 110,
+const beat = {
+    bpm: 125,
+    beatDuration: 480,
     timer: 0,
-    beatNumber: 0,
-    pulse: 0
+    number: 0,
+    pulse: 0,
+    targetBpm: 125,
+    changeTimer: 0
 };
 
-let moves = 26;
-let score = 0;
-let message = "Match all targets in both canopy lanes!";
-
 const player = {
-    x: 110,
-    y: 0,
-    radius: 17,
-    speed: 260,
+    x: 90,
+    y: 290,
     lane: 0,
+    radius: 16,
+    speed: 270,
     invulnerable: 0
 };
 
 const lanes = [
-    { name: "UPPER CANOPY", y: 310, color: "#9be7a1" },
-    { name: "LOWER CANOPY", y: 440, color: "#e5c77d" }
+    { y: 290, name: "UPPER CANOPY", color: "#a9e9a0" },
+    { y: 430, name: "LOWER CANOPY", color: "#e5c77d" }
 ];
 
 const platforms = [
-    { x: 110, y: 310, lane: 0, phase: 0, matched: false },
-    { x: 370, y: 310, lane: 0, phase: 1, matched: false },
-    { x: 630, y: 440, lane: 1, phase: 2, matched: false },
-    { x: 890, y: 440, lane: 1, phase: 3, matched: false }
+    { x: 90, y: 290, lane: 0, phase: 0, matched: false },
+    { x: 300, y: 290, lane: 0, phase: 1, matched: false },
+    { x: 510, y: 430, lane: 1, phase: 2, matched: false },
+    { x: 720, y: 430, lane: 1, phase: 3, matched: false },
+    { x: 920, y: 290, lane: 0, phase: 2, matched: false }
 ];
 
 const hazards = [
-    { x: 245, y: 375, radius: 18 },
-    { x: 500, y: 375, radius: 18 },
-    { x: 755, y: 375, radius: 18 }
+    { baseX: 195, x: 195, y: 350, range: 65, speed: 1.8, phase: 0, radius: 20 },
+    { baseX: 405, x: 405, y: 350, range: 75, speed: 2.1, phase: 2, radius: 21 },
+    { baseX: 615, x: 615, y: 350, range: 65, speed: 1.9, phase: 4, radius: 20 },
+    { baseX: 825, x: 825, y: 350, range: 70, speed: 2.3, phase: 1, radius: 21 }
 ];
 
 function resetGame() {
-    player.x = 110;
+    elapsed = 0;
+    lastTime = 0;
+    gameState = "playing";
+    moves = 30;
+    score = 0;
+    message = "The winds are shifting! Match all five targets.";
+
+    player.x = 90;
     player.lane = 0;
     player.invulnerable = 0;
 
     platforms.forEach(p => p.matched = false);
 
-    moves = 26;
-    score = 0;
-    elapsed = 0;
-    gameState = "playing";
-
-    beatSystem.bpm = 110;
-    beatSystem.beatDuration = 60000 / 110;
-    beatSystem.timer = 0;
-    beatSystem.beatNumber = 0;
-    beatSystem.pulse = 0;
-
-    message = "Match all targets in both canopy lanes!";
+    beat.bpm = 125;
+    beat.targetBpm = 125;
+    beat.beatDuration = 60000 / 125;
+    beat.timer = 0;
+    beat.number = 0;
+    beat.pulse = 0;
+    beat.changeTimer = 0;
 }
 
 function switchLane() {
-    if (gameState !== "playing") return;
-
     player.lane = player.lane === 0 ? 1 : 0;
-    player.y = lanes[player.lane].y - 20;
     message = "Switched to " + lanes[player.lane].name;
 }
 
 document.addEventListener("keydown", e => {
-    if (["ArrowLeft", "ArrowRight", " "].includes(e.key)) {
-        e.preventDefault();
-    }
-
+    if (["ArrowLeft", "ArrowRight", " "].includes(e.key)) e.preventDefault();
     if (e.repeat) return;
 
     if (e.key.toLowerCase() === "r") {
@@ -91,13 +89,18 @@ document.addEventListener("keydown", e => {
 
     if (gameState !== "playing") return;
 
-    if (e.key.toLowerCase() === "q") {
-        switchLane();
-    }
+    if (e.key.toLowerCase() === "q") switchLane();
+    if (e.code === "Space") attemptMatch();
+});
 
-    if (e.code === "Space") {
-        attemptMatch();
-    }
+const keys = {};
+
+document.addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+});
+
+document.addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
 });
 
 function attemptMatch() {
@@ -110,32 +113,32 @@ function attemptMatch() {
     );
 
     if (!target) {
-        message = "Move close to an unmatched target in this lane!";
         moves--;
+        message = "No target nearby! One move lost.";
         checkGameOver();
         return;
     }
 
-    const beatError = Math.min(
-        beatSystem.timer,
-        beatSystem.beatDuration - beatSystem.timer
+    const error = Math.min(
+        beat.timer,
+        beat.beatDuration - beat.timer
     );
 
-    const active = (beatSystem.beatNumber + target.phase) % 4 < 2;
+    const active = (beat.number + target.phase) % 4 < 2;
 
-    if (beatError <= beatSystem.beatDuration * 0.18 && active) {
+    if (error <= beat.beatDuration * 0.12 && active) {
         target.matched = true;
+        score += 150;
         moves += 2;
-        score += 100;
-        message = "PERFECT! Target matched! +2 moves";
+        message = "PERFECT WIND MATCH! +2 moves";
 
         if (platforms.every(p => p.matched)) {
             gameState = "won";
-            message = "SPLIT CANOPY MASTERED!";
+            message = "YOU MASTERED THE SHIFTING WINDS!";
         }
     } else {
         moves--;
-        message = "Wrong rhythm! One move lost.";
+        message = "The wind disrupted your rhythm! Try again.";
     }
 
     checkGameOver();
@@ -144,19 +147,9 @@ function attemptMatch() {
 function checkGameOver() {
     if (moves <= 0 && gameState === "playing") {
         gameState = "lost";
-        message = "Out of moves! Press R to retry.";
+        message = "The wind defeated your rhythm!";
     }
 }
-
-const keys = {};
-
-document.addEventListener("keydown", e => {
-    keys[e.key.toLowerCase()] = true;
-});
-
-document.addEventListener("keyup", e => {
-    keys[e.key.toLowerCase()] = false;
-});
 
 function update(dt) {
     if (gameState !== "playing") return;
@@ -164,127 +157,131 @@ function update(dt) {
     elapsed += dt;
     player.invulnerable = Math.max(0, player.invulnerable - dt);
 
-    if (keys["arrowleft"] || keys["a"]) {
-        player.x -= player.speed * dt;
-    }
+    if (keys["arrowleft"] || keys["a"]) player.x -= player.speed * dt;
+    if (keys["arrowright"] || keys["d"]) player.x += player.speed * dt;
 
-    if (keys["arrowright"] || keys["d"]) {
-        player.x += player.speed * dt;
-    }
-
-    player.x = Math.max(35, Math.min(W - 35, player.x));
-
+    player.x = Math.max(30, Math.min(970, player.x));
     player.y = lanes[player.lane].y - 20;
 
-    beatSystem.timer += dt * 1000;
+    // Moving wind hazards
+    hazards.forEach(h => {
+        h.x = h.baseX + Math.sin(elapsed * h.speed + h.phase) * h.range;
 
-    while (beatSystem.timer >= beatSystem.beatDuration) {
-        beatSystem.timer -= beatSystem.beatDuration;
-        beatSystem.beatNumber++;
+        const dx = player.x - h.x;
+        const dy = player.y - h.y;
+
+        if (
+            player.invulnerable <= 0 &&
+            Math.sqrt(dx * dx + dy * dy) < player.radius + h.radius
+        ) {
+            moves -= 2;
+            player.invulnerable = 1.2;
+
+            player.x += dx >= 0 ? 45 : -45;
+            player.x = Math.max(30, Math.min(970, player.x));
+
+            message = "Wind collision! 2 moves lost.";
+            checkGameOver();
+        }
+    });
+
+    // Tempo changes every six seconds
+    beat.changeTimer += dt;
+
+    if (beat.changeTimer >= 6) {
+        beat.changeTimer = 0;
+
+        const tempos = [105, 120, 135, 150, 165];
+        beat.targetBpm = tempos[Math.floor(Math.random() * tempos.length)];
+        message = "TEMPO SHIFT! New rhythm: " + beat.targetBpm + " BPM";
     }
 
-    beatSystem.pulse = Math.max(
-        0,
-        1 - beatSystem.timer / beatSystem.beatDuration
-    );
+    beat.bpm += (beat.targetBpm - beat.bpm) * Math.min(1, dt * 2);
+    beat.beatDuration = 60000 / beat.bpm;
+
+    beat.timer += dt * 1000;
+
+    while (beat.timer >= beat.beatDuration) {
+        beat.timer -= beat.beatDuration;
+        beat.number++;
+    }
+
+    beat.pulse = Math.max(0, 1 - beat.timer / beat.beatDuration);
 }
 
 function drawBackground() {
-    const gradient = ctx.createLinearGradient(0, 0, 0, H);
-    gradient.addColorStop(0, "#102d21");
-    gradient.addColorStop(1, "#06150f");
-
-    ctx.fillStyle = gradient;
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#173c32");
+    g.addColorStop(1, "#06160f");
+    ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
     // Moon
-    ctx.fillStyle = "#d4e9b8";
+    ctx.fillStyle = "#dcebbd";
     ctx.beginPath();
-    ctx.arc(850, 85, 34, 0, Math.PI * 2);
+    ctx.arc(850, 95, 32, 0, Math.PI * 2);
     ctx.fill();
 
-    // Background trees
+    // Distant trees
     for (let i = 0; i < 9; i++) {
-        const x = i * 125 + 20;
-
-        ctx.fillStyle = "#163c2b";
+        const x = i * 125 + 10;
+        ctx.fillStyle = "#214c34";
         ctx.beginPath();
-        ctx.arc(x, 210, 75, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#28583b";
-        ctx.beginPath();
-        ctx.arc(x + 25, 230, 55, 0, Math.PI * 2);
+        ctx.arc(x, 190, 70, 0, Math.PI * 2);
         ctx.fill();
     }
 
-    // Garden floor
-    ctx.fillStyle = "#183c27";
+    ctx.fillStyle = "#163b27";
     ctx.fillRect(0, 490, W, 110);
-
-    ctx.strokeStyle = "#567b48";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, 490);
-    ctx.lineTo(W, 490);
-    ctx.stroke();
 }
 
 function drawLanes() {
-    lanes.forEach((lane, index) => {
-        const active = player.lane === index;
+    lanes.forEach((lane, i) => {
+        ctx.fillStyle = player.lane === i
+            ? "rgba(170,230,140,0.13)"
+            : "rgba(170,230,140,0.035)";
 
-        ctx.fillStyle = active
-            ? "rgba(150,220,140,0.12)"
-            : "rgba(150,220,140,0.04)";
+        ctx.fillRect(20, lane.y - 45, 960, 90);
 
-        ctx.fillRect(25, lane.y - 42, 950, 84);
-
-        ctx.strokeStyle = active ? lane.color : "#47634a";
-        ctx.lineWidth = active ? 3 : 1;
+        ctx.strokeStyle = lane.color;
+        ctx.lineWidth = player.lane === i ? 3 : 1;
         ctx.setLineDash([10, 8]);
-
         ctx.beginPath();
-        ctx.moveTo(30, lane.y + 25);
-        ctx.lineTo(970, lane.y + 25);
+        ctx.moveTo(25, lane.y + 25);
+        ctx.lineTo(975, lane.y + 25);
         ctx.stroke();
-
         ctx.setLineDash([]);
 
         ctx.fillStyle = lane.color;
-        ctx.font = "bold 14px Arial";
-        ctx.fillText(lane.name, 35, lane.y - 28);
+        ctx.font = "bold 13px Arial";
+        ctx.fillText(lane.name, 30, lane.y - 27);
     });
 }
 
 function drawPlatforms() {
     platforms.forEach(p => {
-        const pulse = 1 + beatSystem.pulse * 0.12;
+        const scale = 1 + beat.pulse * 0.12;
 
         ctx.save();
         ctx.translate(p.x, p.y);
-        ctx.scale(pulse, pulse);
+        ctx.scale(scale, scale);
 
-        ctx.fillStyle = p.matched ? "#9fe7a1" : "#a47743";
-        ctx.fillRect(-48, 8, 96, 13);
+        ctx.fillStyle = p.matched ? "#a3e9a0" : "#986c3f";
+        ctx.fillRect(-42, 8, 84, 13);
 
-        ctx.fillStyle = p.matched ? "#d7ffbc" : "#614326";
-        ctx.fillRect(-42, 21, 84, 8);
+        ctx.fillStyle = p.matched ? "#d7ffbb" : "#593b24";
+        ctx.fillRect(-36, 21, 72, 8);
 
         ctx.beginPath();
-        ctx.arc(0, -8, p.matched ? 23 : 19, 0, Math.PI * 2);
-
-        ctx.fillStyle = p.matched
-            ? "#9df5a2"
-            : (player.lane === p.lane ? "#e6d28c" : "#829276");
-
+        ctx.arc(0, -8, 18, 0, Math.PI * 2);
+        ctx.fillStyle = p.matched ? "#a4f5a2" : "#e2d18a";
         ctx.fill();
 
-        ctx.strokeStyle = "#f0f2c2";
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#f5edc5";
+        ctx.lineWidth = 2;
         ctx.stroke();
 
-        ctx.fillStyle = "#17321f";
+        ctx.fillStyle = "#18321e";
         ctx.font = "bold 15px Arial";
         ctx.textAlign = "center";
         ctx.fillText(p.matched ? "✓" : "♪", 0, -3);
@@ -295,19 +292,20 @@ function drawPlatforms() {
 
 function drawHazards() {
     hazards.forEach(h => {
-        ctx.fillStyle = "#a34e3e";
+        ctx.strokeStyle = "rgba(255,190,130,0.35)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius + 9, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = "#b9533f";
         ctx.beginPath();
         ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = "#e7a17b";
+        ctx.strokeStyle = "#ffc08d";
         ctx.lineWidth = 3;
         ctx.stroke();
-
-        ctx.fillStyle = "#f5c19a";
-        ctx.beginPath();
-        ctx.arc(h.x - 5, h.y - 5, 4, 0, Math.PI * 2);
-        ctx.fill();
     });
 }
 
@@ -315,19 +313,19 @@ function drawPlayer() {
     ctx.save();
 
     if (player.invulnerable > 0) {
-        ctx.globalAlpha = 0.5 + Math.sin(elapsed * 25) * 0.3;
+        ctx.globalAlpha = 0.45 + Math.sin(elapsed * 25) * 0.3;
     }
 
-    ctx.fillStyle = "#e9d68e";
+    ctx.fillStyle = "#f0d98d";
     ctx.beginPath();
     ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = "#fff2c0";
+    ctx.strokeStyle = "#fff3c4";
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    ctx.fillStyle = "#183b27";
+    ctx.fillStyle = "#173923";
     ctx.beginPath();
     ctx.arc(player.x + 5, player.y - 4, 3, 0, Math.PI * 2);
     ctx.fill();
@@ -336,78 +334,65 @@ function drawPlayer() {
 }
 
 function drawHUD() {
-    ctx.fillStyle = "rgba(2,12,8,0.8)";
-    ctx.fillRect(15, 12, 970, 85);
+    ctx.fillStyle = "rgba(0,0,0,0.65)";
+    ctx.fillRect(15, 12, 970, 82);
 
-    ctx.fillStyle = "#d9edc7";
+    ctx.fillStyle = "#d9efc9";
     ctx.font = "bold 22px Arial";
-    ctx.fillText("LEVEL 3 — SPLIT CANOPY", 32, 42);
+    ctx.fillText("LEVEL 4 — SHIFTING WINDS", 32, 42);
 
     ctx.font = "15px Arial";
-    ctx.fillText("BPM: " + beatSystem.bpm, 35, 72);
-    ctx.fillText("MOVES: " + moves, 160, 72);
-    ctx.fillText("SCORE: " + score, 280, 72);
+    ctx.fillText("BPM: " + Math.round(beat.bpm), 35, 72);
+    ctx.fillText("MOVES: " + moves, 165, 72);
+    ctx.fillText("SCORE: " + score, 285, 72);
 
-    const completed = platforms.filter(p => p.matched).length;
+    const done = platforms.filter(p => p.matched).length;
+    ctx.fillText("TARGETS: " + done + "/5", 410, 72);
 
-    ctx.fillText("TARGETS: " + completed + "/4", 410, 72);
-
-    ctx.fillStyle = "#38533c";
+    ctx.fillStyle = "#304c37";
     ctx.fillRect(700, 58, 240, 12);
+    ctx.fillStyle = "#a4e6a0";
+    ctx.fillRect(700, 58, 240 * done / 5, 12);
 
-    ctx.fillStyle = "#a8e69a";
-    ctx.fillRect(700, 58, 240 * (completed / 4), 12);
-
-    ctx.fillStyle = "#d9edc7";
-    ctx.font = "13px Arial";
-    ctx.fillText("BEAT", 650, 70);
-
-    ctx.fillStyle = "#263f2e";
+    ctx.fillStyle = "#263e2e";
     ctx.fillRect(500, 20, 140, 12);
-
-    ctx.fillStyle = "#f3d98a";
-    ctx.fillRect(500, 20, 140 * (1 - beatSystem.timer / beatSystem.beatDuration), 12);
+    ctx.fillStyle = "#e9d68e";
+    ctx.fillRect(500, 20, 140 * (1 - beat.timer / beat.beatDuration), 12);
 }
 
 function drawMessage() {
     ctx.textAlign = "center";
-    ctx.font = "bold 18px Arial";
-    ctx.fillStyle = "#e9edc9";
+    ctx.fillStyle = "#e9edca";
+    ctx.font = "bold 17px Arial";
     ctx.fillText(message, W / 2, 555);
 
     ctx.font = "14px Arial";
-    ctx.fillStyle = "#b9d4a9";
+    ctx.fillStyle = "#bad3a9";
     ctx.fillText(
-        "A/D or ←/→ Move   |   Q Switch Lane   |   SPACE Match   |   R Restart",
-        W / 2,
-        580
+        "A/D or Arrows: Move | Q: Switch Lane | SPACE: Match | R: Restart",
+        W / 2, 580
     );
-
     ctx.textAlign = "left";
 }
 
 function drawEndScreen() {
     if (gameState === "playing") return;
 
-    ctx.fillStyle = "rgba(0,0,0,0.72)";
+    ctx.fillStyle = "rgba(0,0,0,0.75)";
     ctx.fillRect(0, 0, W, H);
 
     ctx.textAlign = "center";
-
-    ctx.fillStyle = gameState === "won" ? "#b9f5a5" : "#ffb2a0";
+    ctx.fillStyle = gameState === "won" ? "#baf4a9" : "#ffb29e";
     ctx.font = "bold 42px Arial";
     ctx.fillText(
-        gameState === "won" ? "CANOPY COMPLETE!" : "GARDEN CHALLENGE OVER",
-        W / 2,
-        260
+        gameState === "won" ? "LEVEL 4 COMPLETE!" : "WIND CHALLENGE FAILED",
+        W / 2, 260
     );
 
     ctx.fillStyle = "#ffffff";
-    ctx.font = "22px Arial";
+    ctx.font = "21px Arial";
     ctx.fillText(message, W / 2, 310);
-
-    ctx.font = "18px Arial";
-    ctx.fillText("Press R to play again", W / 2, 365);
+    ctx.fillText("Press R to retry", W / 2, 360);
 
     ctx.textAlign = "left";
 }
@@ -433,5 +418,4 @@ function loop(timestamp) {
     requestAnimationFrame(loop);
 }
 
-player.y = lanes[player.lane].y - 20;
 requestAnimationFrame(loop);
