@@ -1,20 +1,35 @@
-
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>G0805 - Bonsai Metronome</title>
+    <meta name="theme-color" content="#071b14">
+    <meta name="description"
+        content="Bonsai Metronome - Find Your Rhythm. Shape Your Canopy. A rhythm-based arcade game.">
+    <title>G0805 | Bonsai Metronome</title>
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
 
-    <div id="game-container">
-        <h1>BONSAI METRONOME</h1>
-        <p>Find Your Rhythm. Shape Your Canopy.</p>
-        <canvas id="gameCanvas" width="1000" height="600"></canvas>
-    </div>
+<body>
+    <main id="game-container">
+        <header class="game-header">
+            <h1>BONSAI METRONOME</h1>
+            <p>Find Your Rhythm. Shape Your Canopy.</p>
+        </header>
+
+        <section class="game-area" aria-label="Bonsai Metronome game">
+            <canvas id="gameCanvas" width="1000" height="600"
+                aria-label="Game canvas. Use keyboard controls to play."></canvas>
+        </section>
+
+        <footer class="game-footer">
+            <p>G0805 • Bonsai Metronome • 2D Arcade Game</p>
+            <p>Move: A/D or Arrow Keys | Switch Lane: Q | Match: SPACE | Pause: P</p>
+        </footer>
+    </main>
 
     <script src="game.js"></script>
 </body>
+
 </html>
