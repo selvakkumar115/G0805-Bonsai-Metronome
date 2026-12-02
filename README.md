@@ -55,3 +55,13 @@ Selvakkumar TK
 **Current Status:** Ready for Deployment
 
 Built with dedication using HTML, CSS, and JavaScript.
+
+
+## Future Improvements
+
+- Add new bonsai garden environments.
+- Introduce additional rhythm challenges.
+- Improve mobile gameplay experience.
+- Add more sound effects and animations.
+- Continue improving game performance.
+
