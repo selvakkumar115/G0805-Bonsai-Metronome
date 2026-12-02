@@ -45,3 +45,13 @@ A 2D rhythm-based arcade game where players match platform cadences to shifting 
 ## Developer
 
 Selvakkumar TK
+
+## Project Status
+
+**Development:** Completed
+
+**Total Development Phases:** 20
+
+**Current Status:** Ready for Deployment
+
+Built with dedication using HTML, CSS, and JavaScript.
