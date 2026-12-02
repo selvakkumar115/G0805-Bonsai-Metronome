@@ -8,42 +8,64 @@ const GAME_HEIGHT = 600;
 let lastTime = 0;
 let elapsedTime = 0;
 
-// Player
 const player = {
     x: 500,
-    y: 300,
+    y: 410,
     width: 34,
     height: 48,
-    speed: 260,
-    color: "#f2d28a"
+    speed: 260
 };
 
-// Pendulum
 const pendulum = {
     originX: 500,
     originY: 155,
     length: 125,
     angle: 0,
+    targetAngle: 0,
     speed: 1.8,
-    weightRadius: 19
+    weightRadius: 19,
+    manualControl: false
 };
 
 const keys = {};
 
-// Keyboard controls
-window.addEventListener("keydown", (event) => {
+window.addEventListener("keydown", event => {
     keys[event.key.toLowerCase()] = true;
 
     if (["arrowleft", "arrowright", " "].includes(event.key.toLowerCase())) {
         event.preventDefault();
     }
+
+    if (event.code === "Space") {
+        pendulum.targetAngle = 0;
+        pendulum.manualControl = true;
+    }
 });
 
-window.addEventListener("keyup", (event) => {
+window.addEventListener("keyup", event => {
     keys[event.key.toLowerCase()] = false;
 });
 
-// Background
+canvas.addEventListener("mousemove", event => {
+    const rect = canvas.getBoundingClientRect();
+
+    const mouseX =
+        (event.clientX - rect.left) * (GAME_WIDTH / rect.width);
+
+    const relativeX = mouseX - pendulum.originX;
+
+    pendulum.targetAngle = Math.max(
+        -0.65,
+        Math.min(0.65, relativeX / pendulum.length)
+    );
+
+    pendulum.manualControl = true;
+});
+
+canvas.addEventListener("mouseleave", () => {
+    pendulum.manualControl = false;
+});
+
 function drawSky() {
     const gradient = ctx.createLinearGradient(0, 0, 0, 600);
     gradient.addColorStop(0, "#102e28");
@@ -104,7 +126,6 @@ function drawTerrace() {
     }
 }
 
-// Bonsai leaves
 function drawLeafCluster(x, y, size) {
     ctx.save();
     ctx.translate(x, y);
@@ -130,7 +151,6 @@ function drawLeafCluster(x, y, size) {
     ctx.restore();
 }
 
-// Bonsai tree
 function drawBonsai(x, y, scale = 1) {
     ctx.save();
     ctx.translate(x, y);
@@ -170,7 +190,6 @@ function drawBonsai(x, y, scale = 1) {
     ctx.restore();
 }
 
-// Platforms
 const platforms = [
     { x: 90, y: 385, width: 155 },
     { x: 310, y: 335, width: 145 },
@@ -193,7 +212,6 @@ function drawPlatforms() {
     });
 }
 
-// Lantern
 function drawLantern(x, y) {
     ctx.fillStyle = "#374438";
     ctx.fillRect(x - 22, y + 42, 44, 12);
@@ -213,7 +231,6 @@ function drawLantern(x, y) {
     ctx.fill();
 }
 
-// Bamboo
 function drawBamboo(x, y) {
     for (let i = 0; i < 4; i++) {
         const bx = x + i * 13;
@@ -241,62 +258,43 @@ function drawBamboo(x, y) {
     }
 }
 
-// Player movement
 function updatePlayer(deltaTime) {
     const movement = player.speed * deltaTime;
 
-    if (keys["arrowleft"] || keys["a"]) {
-        player.x -= movement;
-    }
+    if (keys["arrowleft"] || keys["a"]) player.x -= movement;
+    if (keys["arrowright"] || keys["d"]) player.x += movement;
+    if (keys["arrowup"] || keys["w"]) player.y -= movement;
+    if (keys["arrowdown"] || keys["s"]) player.y += movement;
 
-    if (keys["arrowright"] || keys["d"]) {
-        player.x += movement;
-    }
-
-    if (keys["arrowup"] || keys["w"]) {
-        player.y -= movement;
-    }
-
-    if (keys["arrowdown"] || keys["s"]) {
-        player.y += movement;
-    }
-
-    player.x = Math.max(15, Math.min(985 - player.width, player.x));
-    player.y = Math.max(130, Math.min(427 - player.height, player.y));
+    player.x = Math.max(15, Math.min(951, player.x));
+    player.y = Math.max(130, Math.min(427, player.y));
 }
 
-// Draw player
 function drawPlayer() {
     ctx.save();
 
-    // Shadow
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.beginPath();
     ctx.ellipse(player.x + 17, player.y + 49, 22, 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Body
     ctx.fillStyle = "#a85e3b";
     ctx.fillRect(player.x + 5, player.y + 19, 24, 26);
 
-    // Head
-    ctx.fillStyle = player.color;
+    ctx.fillStyle = "#f2d28a";
     ctx.beginPath();
     ctx.arc(player.x + 17, player.y + 11, 12, 0, Math.PI * 2);
     ctx.fill();
 
-    // Hair
     ctx.fillStyle = "#3c3025";
     ctx.beginPath();
     ctx.arc(player.x + 17, player.y + 5, 11, Math.PI, Math.PI * 2);
     ctx.fill();
 
-    // Eyes
     ctx.fillStyle = "#26352a";
     ctx.fillRect(player.x + 12, player.y + 10, 2, 3);
     ctx.fillRect(player.x + 21, player.y + 10, 2, 3);
 
-    // Legs
     ctx.strokeStyle = "#29382b";
     ctx.lineWidth = 5;
     ctx.beginPath();
@@ -309,9 +307,31 @@ function drawPlayer() {
     ctx.restore();
 }
 
-// Pendulum
-function updatePendulum(time) {
-    pendulum.angle = Math.sin(time * 0.001 * pendulum.speed) * 0.65;
+// Pendulum controls
+function updatePendulum(deltaTime, time) {
+    if (keys["arrowleft"] || keys["a"]) {
+        pendulum.targetAngle -= deltaTime * 1.5;
+        pendulum.manualControl = true;
+    }
+
+    if (keys["arrowright"] || keys["d"]) {
+        pendulum.targetAngle += deltaTime * 1.5;
+        pendulum.manualControl = true;
+    }
+
+    pendulum.targetAngle = Math.max(
+        -0.65,
+        Math.min(0.65, pendulum.targetAngle)
+    );
+
+    if (!pendulum.manualControl) {
+        pendulum.targetAngle = Math.sin(time * 0.0018) * 0.65;
+    }
+
+    // Smooth movement
+    pendulum.angle +=
+        (pendulum.targetAngle - pendulum.angle) *
+        Math.min(1, deltaTime * 7);
 }
 
 function drawPendulum() {
@@ -323,13 +343,11 @@ function drawPendulum() {
 
     ctx.save();
 
-    // Pivot
     ctx.fillStyle = "#d8c18b";
     ctx.beginPath();
     ctx.arc(pendulum.originX, pendulum.originY, 8, 0, Math.PI * 2);
     ctx.fill();
 
-    // String
     ctx.strokeStyle = "#d8c18b";
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -337,7 +355,6 @@ function drawPendulum() {
     ctx.lineTo(endX, endY);
     ctx.stroke();
 
-    // Weight
     ctx.shadowColor = "#e9bd62";
     ctx.shadowBlur = 15;
     ctx.fillStyle = "#d5a34f";
@@ -353,7 +370,6 @@ function drawPendulum() {
     ctx.restore();
 }
 
-// Particles
 function drawParticles(time) {
     for (let i = 0; i < 25; i++) {
         const x = (i * 137 + time * 0.015) % 1000;
@@ -366,35 +382,31 @@ function drawParticles(time) {
     }
 }
 
-// HUD
-function drawHUD() {
-    ctx.fillStyle = "#d7edb6";
-    ctx.font = "bold 15px Arial";
-    ctx.textAlign = "left";
-    ctx.fillText("MOVE: ARROW KEYS / WASD", 25, 35);
-
-    ctx.textAlign = "right";
-    ctx.fillText("BONSAI METRONOME", 975, 35);
-}
-
-// Title
 function drawTitle() {
     ctx.fillStyle = "#d7edb6";
     ctx.font = "bold 32px Arial";
     ctx.textAlign = "center";
-    ctx.fillText("BONSAI METRONOME", 500, 75);
+    ctx.fillText("BONSAI METRONOME", 500, 65);
 
     ctx.font = "16px Arial";
-    ctx.fillText("Find Your Rhythm. Shape Your Canopy.", 500, 103);
+    ctx.fillText("Find Your Rhythm. Shape Your Canopy.", 500, 95);
 }
 
-// Update
+function drawHUD() {
+    ctx.fillStyle = "#d7edb6";
+    ctx.font = "bold 14px Arial";
+    ctx.textAlign = "left";
+    ctx.fillText("MOVE: WASD / ARROWS", 25, 35);
+    ctx.fillText("PENDULUM: MOVE MOUSE OR USE LEFT/RIGHT", 25, 565);
+    ctx.textAlign = "right";
+    ctx.fillText("SPACE: RESET PENDULUM", 975, 35);
+}
+
 function updateGame(deltaTime, time) {
     updatePlayer(deltaTime);
-    updatePendulum(time);
+    updatePendulum(deltaTime, time);
 }
 
-// Render
 function drawGame(time) {
     drawSky();
     drawMountains();
@@ -413,13 +425,11 @@ function drawGame(time) {
 
     drawPendulum();
     drawPlayer();
-
     drawParticles(time);
     drawTitle();
     drawHUD();
 }
 
-// Main loop
 function gameLoop(timestamp) {
     const deltaTime = lastTime === 0
         ? 0
@@ -434,7 +444,6 @@ function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 }
 
-// Start
 function startGame() {
     canvas.width = GAME_WIDTH;
     canvas.height = GAME_HEIGHT;
@@ -447,4 +456,4 @@ function startGame() {
 
 startGame();
 
-console.log("G0805 Phase 05 - Player and Pendulum loaded!");
+console.log("G0805 Phase 06 - Sliding Pendulum Controls loaded!");
